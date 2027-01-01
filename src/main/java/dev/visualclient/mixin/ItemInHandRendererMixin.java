@@ -20,7 +20,7 @@ public class ItemInHandRendererMixin {
     private void visualclient$knife(AbstractClientPlayer player, float partialTick, float pitch,
                                     InteractionHand hand, float swing, ItemStack stack, float equip,
                                     PoseStack pose, SubmitNodeCollector collector, int light, CallbackInfo ci) {
-        if (VisualClient.config.knife == 0 || hand != InteractionHand.MAIN_HAND
+        if (!VisualClient.knifeEnabled() || hand != InteractionHand.MAIN_HAND
                 || !stack.is(ItemTags.SWORDS) || player.isScoping()) return;
         Knife.render((ItemInHandRenderer) (Object) this, player, player.getMainArm(),
                 swing, equip, pose, collector, light);

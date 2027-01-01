@@ -14,8 +14,8 @@ public class GameRendererMixin {
     private void visualclient$zoom(Camera camera, float partialTick, boolean useFovSetting,
                                    CallbackInfoReturnable<Float> cir) {
         // useFovSetting is false for the held item, which should not zoom
-        if (useFovSetting && VisualClient.zooming()) {
-            cir.setReturnValue(cir.getReturnValueF() / 4.0F);
+        if (useFovSetting) {
+            cir.setReturnValue(cir.getReturnValueF() / VisualClient.zoomFactor());
         }
     }
 }

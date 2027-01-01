@@ -13,8 +13,7 @@ import org.joml.Matrix3f;
 
 /** Draws your arm holding a custom knife in place of a sword. */
 public final class Knife {
-    public static final String[] NAMES = {"Off", "Butterfly", "Karambit", "Dagger"};
-    public static final String[] SKINS = {"galaxy", "fade", "crimson", "emerald", "gold", "steel",
+    static final String[] SKINS = {"galaxy", "fade", "crimson", "emerald", "gold", "steel",
             "lava", "frost", "sakura", "circuit", "dragon", "void"};
     private static final long DURATION_MS = 2400;
     private static final Matrix3f VIEW = new Matrix3f();
@@ -27,18 +26,17 @@ public final class Knife {
     private static final float[] TURN = {0, -25, 35, -40, 50, -20, 0, 0};
 
     public static void inspect() {
-        if (System.currentTimeMillis() - inspectStart > DURATION_MS) {
+        if (System.currentTimeMillis() - inspectStart > duration()) {
             inspectStart = System.currentTimeMillis();
         }
     }
 
-    public static void stop() {
-        inspectStart = 0;
+    private static long duration() {
+        return (long) (DURATION_MS / Modules.get("Custom Knife").get("Inspect speed"));
     }
 
-    public static String skinName() {
-        String s = SKINS[Math.floorMod(VisualClient.config.skin, SKINS.length)];
-        return Character.toUpperCase(s.charAt(0)) + s.substring(1);
+    public static void stop() {
+        inspectStart = 0;
     }
 
     private static float smooth(float t) {
@@ -57,8 +55,9 @@ public final class Knife {
 
     public static void render(ItemInHandRenderer renderer, AbstractClientPlayer player, HumanoidArm arm,
                               float swing, float equip, PoseStack pose, SubmitNodeCollector collector, int light) {
-        int type = Math.floorMod(VisualClient.config.knife, NAMES.length);
-        float p = (System.currentTimeMillis() - inspectStart) / (float) DURATION_MS;
+        Module custom = Modules.get("Custom Knife");
+        int type = custom.pick("Model") + 1;
+        float p = (System.currentTimeMillis() - inspectStart) / (float) duration();
         if (p < 0 || p > 1) p = 0;
         int side = arm == HumanoidArm.RIGHT ? 1 : -1;
         pose.last().normal().invert(VIEW); // remember the camera's frame before posing the knife
@@ -74,7 +73,7 @@ public final class Knife {
         float rx = side * -0.17F * raise;
         float ry = 0.09F * raise;
 
-        if (!player.isInvisible()) {
+        if (!player.isInvisible() && custom.flag("Show arm")) {
             pose.pushPose();
             pose.translate(side * (type == 2 ? -0.06F : -0.02F) + rx, (type == 2 ? 0.16F : 0.12F) + ry, -0.12F);
             if (type == 2) { // lean the arm in diagonally, pivoting at the fist
@@ -89,6 +88,10 @@ public final class Knife {
 
         pose.pushPose();
         pose.translate(side * 0.40F + rx + sx, -0.165F + ry + sy - equip * 0.6F, -0.73F + sz);
+        pose.translate(side * custom.get("Move X"), custom.get("Move Y"), 0);
+        pose.mulPose(Axis.ZP.rotationDegrees(side * custom.get("Tilt")));
+        float size = custom.get("Size");
+        pose.scale(size, size, size);
 
         if (type == 1) {
             turn(pose, side * -20, side * (28 + track(TURN, p)), 0.48F);
@@ -124,7 +127,7 @@ public final class Knife {
         pose.pushPose();
         pose.translate(pin, 0, 0);
         pose.mulPose(Axis.ZP.rotationDegrees(angle));
-        String skin = SKINS[Math.floorMod(VisualClient.config.skin, SKINS.length)];
+        String skin = SKINS[Math.floorMod(Modules.get("Custom Knife").pick("Finish"), SKINS.length)];
         KnifeMesh.submit(part, skin, view, pose, collector, light);
         pose.popPose();
     }

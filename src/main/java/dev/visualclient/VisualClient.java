@@ -9,45 +9,62 @@ import net.fabricmc.fabric.api.client.rendering.v1.hud.VanillaHudElements;
 import net.fabricmc.fabric.api.event.player.AttackEntityCallback;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.player.LocalPlayer;
-import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.resources.Identifier;
 import net.minecraft.tags.ItemTags;
-import net.minecraft.world.phys.HitResult;
+import net.minecraft.util.Mth;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
+import net.minecraft.world.phys.HitResult;
 import org.lwjgl.glfw.GLFW;
 
-public class VisualClient implements ClientModInitializer {
-    public static Config config;
-    private static KeyMapping zoomKey;
-    private static boolean useWasDown;
-    static long lastHit;
-    static final long STARTED = System.currentTimeMillis();
-    private static boolean wasOnGround = true;
+import java.util.HashSet;
+import java.util.Set;
 
-    public static boolean zooming() {
-        return zoomKey != null && zoomKey.isDown();
+public class VisualClient implements ClientModInitializer {
+    static final long STARTED = System.currentTimeMillis();
+    static long lastHit;
+    static int combo;
+    private static KeyMapping zoomKey;
+    private static final Set<Integer> held = new HashSet<>();
+    private static boolean useWasDown, wasRaining;
+    private static long lastInspect = System.currentTimeMillis();
+    private static float zoom = 1;
+    private static long zoomFrame;
+    private static float cycle;
+
+    public static boolean knifeEnabled() {
+        return Modules.on("Custom Knife");
+    }
+
+    /** How much to divide the field of view by. */
+    public static float zoomFactor() {
+        Module m = Modules.get("Zoom");
+        if (m == null) return 1;
+        float goal = m.on && zoomKey != null && zoomKey.isDown() ? m.get("Amount") : 1;
+        long now = System.nanoTime();
+        float step = Mth.clamp((now - zoomFrame) / 80_000_000F, 0, 1);
+        zoomFrame = now;
+        zoom = m.flag("Smooth") ? Mth.lerp(step, zoom, goal) : goal;
+        return zoom;
     }
 
     @Override
     public void onInitializeClient() {
-        config = Config.load();
+        Hud.init();
+        Modules.load();
 
         KeyMapping.Category category = KeyMapping.Category.register(
                 Identifier.fromNamespaceAndPath("visualclient", "main"));
-        KeyMapping menuKey = KeyBindingHelper.registerKeyBinding(new KeyMapping(
-                "key.visualclient.menu", InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_RIGHT_SHIFT, category));
-        zoomKey = KeyBindingHelper.registerKeyBinding(new KeyMapping(
-                "key.visualclient.zoom", InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_C, category));
-
-        KeyMapping inspectKey = KeyBindingHelper.registerKeyBinding(new KeyMapping(
-                "key.visualclient.inspect", InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_V, category));
+        KeyMapping menuKey = bind("menu", GLFW.GLFW_KEY_RIGHT_SHIFT, category);
+        zoomKey = bind("zoom", GLFW.GLFW_KEY_C, category);
+        KeyMapping inspectKey = bind("inspect", GLFW.GLFW_KEY_V, category);
 
         HudElementRegistry.addLast(Identifier.fromNamespaceAndPath("visualclient", "hud"), Hud::render);
         HudElementRegistry.replaceElement(VanillaHudElements.CROSSHAIR, original -> (graphics, delta) -> {
-            if (config.crosshair && Minecraft.getInstance().options.getCameraType().isFirstPerson()) {
+            if (Modules.on("Crosshair") && Minecraft.getInstance().options.getCameraType().isFirstPerson()) {
                 Hud.crosshair(graphics);
             } else {
                 original.render(graphics, delta);
@@ -56,74 +73,99 @@ public class VisualClient implements ClientModInitializer {
 
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
             while (menuKey.consumeClick()) {
-                if (client.screen == null) client.setScreen(new MenuScreen());
+                if (client.screen == null) client.setScreen(new ClickGui());
             }
-            if (client.player == null || client.level == null) return;
-
+            if (client.player == null || client.level == null) {
+                combo = 0;
+                return;
+            }
+            keybinds(client);
+            knife(client, inspectKey);
             fullbright(client.player);
-            particles(client);
-
-            // Inspect on right-click (not while using a block) or with the inspect key
-            boolean use = client.options.keyUse.isDown();
-            boolean onBlock = client.hitResult != null && client.hitResult.getType() == HitResult.Type.BLOCK;
-            boolean holdingSword = client.player.getMainHandItem().is(ItemTags.SWORDS);
-            boolean pressed = false;
-            while (inspectKey.consumeClick()) pressed = true;
-            if (holdingSword && client.screen == null && (pressed || (use && !useWasDown && !onBlock))) {
-                Knife.inspect();
-            }
-            if (!holdingSword || client.options.keyAttack.isDown()) Knife.stop();
-            useWasDown = use;
-            if (config.clearWeather) {
-                client.level.setRainLevel(0);
-                client.level.setThunderLevel(0);
-            }
-            if (config.time > 0) {
-                long[] times = {6000L, 12500L, 18000L}; // day, sunset, night
-                client.level.getLevelData().setDayTime(times[(config.time - 1) % times.length]);
-            }
+            world(client.level);
+            Effects.tick(client);
+            if (client.player.hurtTime > 0 || System.currentTimeMillis() - lastHit > 3000) combo = 0;
         });
 
         AttackEntityCallback.EVENT.register((player, level, hand, entity, hit) -> {
-            if (level.isClientSide()) lastHit = System.currentTimeMillis();
-            if (config.hitParticles && level.isClientSide() && player instanceof LocalPlayer local) {
-                local.crit(entity);
-                local.magicCrit(entity);
+            if (level.isClientSide() && level instanceof ClientLevel client && !player.isSpectator()) {
+                lastHit = System.currentTimeMillis();
+                combo++;
+                Effects.hit(client, entity);
             }
             return InteractionResult.PASS;
         });
     }
 
-    /** Jump circles and a movement trail, drawn only on your client. */
-    private static void particles(Minecraft client) {
-        LocalPlayer p = client.player;
-        if (client.isPaused()) return;
-        boolean jumped = wasOnGround && !p.onGround() && p.getDeltaMovement().y > 0;
-        if (config.jumpCircles && jumped) {
-            for (int i = 0; i < 24; i++) {
-                double a = Math.PI * 2 * i / 24;
-                client.level.addParticle(ParticleTypes.END_ROD,
-                        p.getX() + Math.cos(a) * 0.6, p.getY() + 0.05, p.getZ() + Math.sin(a) * 0.6,
-                        Math.cos(a) * 0.04, 0, Math.sin(a) * 0.04);
+    private static KeyMapping bind(String name, int key, KeyMapping.Category category) {
+        return KeyBindingHelper.registerKeyBinding(
+                new KeyMapping("key.visualclient." + name, InputConstants.Type.KEYSYM, key, category));
+    }
+
+    /** Per-feature keys set from the menu. */
+    private static void keybinds(Minecraft client) {
+        for (Module m : Modules.all()) {
+            if (m.key < 0) continue;
+            boolean down = client.screen == null && InputConstants.isKeyDown(client.getWindow(), m.key);
+            if (down && held.add(m.key)) {
+                for (Module other : Modules.all()) {
+                    if (other.key != m.key) continue;
+                    other.on = !other.on;
+                    Hud.notify(other);
+                }
+                Modules.save();
+            } else if (!down) {
+                held.remove(m.key);
             }
         }
-        wasOnGround = p.onGround();
+    }
 
-        double dx = p.getDeltaMovement().x;
-        double dz = p.getDeltaMovement().z;
-        if (config.trail && dx * dx + dz * dz > 0.005) {
-            client.level.addParticle(ParticleTypes.END_ROD, p.getX(), p.getY() + 0.1, p.getZ(), 0, 0, 0);
+    private static void knife(Minecraft client, KeyMapping inspectKey) {
+        LocalPlayer p = client.player;
+        boolean use = client.options.keyUse.isDown();
+        boolean onBlock = client.hitResult != null && client.hitResult.getType() == HitResult.Type.BLOCK;
+        boolean sword = p.getMainHandItem().is(ItemTags.SWORDS);
+        boolean pressed = false;
+        while (inspectKey.consumeClick()) pressed = true;
+        boolean clicked = Modules.on("Click Inspect") && use && !useWasDown && !onBlock;
+        Module auto = Modules.get("Auto Inspect");
+        boolean idle = auto.on && System.currentTimeMillis() - lastInspect > auto.get("Every seconds") * 1000
+                && System.currentTimeMillis() - lastHit > 3000;
+        if (sword && client.screen == null && (pressed || clicked || idle)) {
+            Knife.inspect();
+            lastInspect = System.currentTimeMillis();
         }
+        if (!sword || client.options.keyAttack.isDown()) Knife.stop();
+        useWasDown = use;
+    }
+
+    private static void world(ClientLevel level) {
+        Module time = Modules.get("Time Changer");
+        if (time.on) {
+            if (time.flag("Cycle")) cycle = (cycle + time.get("Speed")) % 24000;
+            else cycle = 0;
+            level.getLevelData().setDayTime((long) (time.get("Time") + cycle) % 24000);
+        }
+        Module rain = Modules.get("Fake Rain");
+        if (rain.on) {
+            level.setRainLevel(rain.get("Amount"));
+            level.setThunderLevel(rain.flag("Thunder") ? 1 : 0);
+        } else if (Modules.on("Clear Weather") || wasRaining) {
+            level.setRainLevel(0);
+            level.setThunderLevel(0);
+        }
+        wasRaining = rain.on;
     }
 
     /** A hidden night vision effect that only exists on your client. */
     private static void fullbright(LocalPlayer player) {
+        boolean on = Modules.on("Fullbright");
         MobEffectInstance current = player.getEffect(MobEffects.NIGHT_VISION);
         boolean ours = current != null && current.isInfiniteDuration() && !current.showIcon();
-        if (config.fullbright && current == null) {
+        if (on && current == null) {
             player.addEffect(new MobEffectInstance(MobEffects.NIGHT_VISION,
                     MobEffectInstance.INFINITE_DURATION, 0, false, false, false));
-        } else if (!config.fullbright && ours) {
+        } else if (!on && ours) {
             player.removeEffect(MobEffects.NIGHT_VISION);
         }
     }
