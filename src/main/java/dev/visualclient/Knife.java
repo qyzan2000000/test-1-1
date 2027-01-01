@@ -76,7 +76,12 @@ public final class Knife {
 
         if (!player.isInvisible()) {
             pose.pushPose();
-            pose.translate(side * -0.02F + rx, 0.12F + ry, -0.12F);
+            pose.translate(side * (type == 2 ? -0.06F : -0.02F) + rx, (type == 2 ? 0.16F : 0.12F) + ry, -0.12F);
+            if (type == 2) { // lean the arm in diagonally, pivoting at the fist
+                pose.translate(side * 0.70F, -0.45F, -0.90F);
+                pose.mulPose(Axis.ZP.rotationDegrees(side * 30));
+                pose.translate(side * -0.70F, 0.45F, 0.90F);
+            }
             ((ItemInHandRendererAccessor) renderer).visualclient$renderPlayerArm(
                     pose, collector, light, equip, swing, arm);
             pose.popPose();
@@ -93,13 +98,11 @@ public final class Knife {
             draw(view, "bali_handle_a", -0.7F / 16F, side * track(SAFE, p), pose, collector, light);
             draw(view, "bali_handle_b", 0.7F / 16F, side * (track(BITE, p) + draw), pose, collector, light);
         } else if (type == 2) {
-            // Reverse grip: ring up, blade curving down and forward
-            turn(pose, side * (-20 + 55 * Mth.sin(smooth((p - 0.7F) / 0.25F) * Mth.PI)), side * 165, 0.62F);
-            pose.translate((8 - 8.2F) / 16F, (8 - 6F) / 16F, 0);
-            float ring = (1.7F - 8F) / 16F;
-            pose.translate(0, ring, 0);
-            pose.mulPose(Axis.ZP.rotationDegrees(side * -1080 * smooth((p - 0.1F) / 0.6F)));
-            pose.translate(0, -ring, 0);
+            // Reverse grip: ring up by the thumb, blade sweeping down and inward
+            pose.translate(0, 0.225F, 0.01F);
+            turn(pose, side * (-16 + 55 * Mth.sin(smooth((p - 0.7F) / 0.25F) * Mth.PI)), side * 170, 0.70F);
+            pose.mulPose(Axis.ZP.rotationDegrees(side * -1080 * smooth((p - 0.1F) / 0.6F))); // spins on the ring
+            pose.translate(0, (8 - 1.7F) / 16F, 0);
             draw(view, "karambit", 0, 0, pose, collector, light);
         } else {
             turn(pose, side * -20, side * 20, 0.55F);

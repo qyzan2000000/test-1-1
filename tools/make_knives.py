@@ -19,7 +19,7 @@ def unit(v):
     n=np.linalg.norm(v); return v/n if n>1e-9 else np.array([0,0,1.0])
 
 class Mesh:
-    def __init__(s): s.q={'blade':[], 'grip':[], 'trim':[]}
+    def __init__(s): s.q={'blade':[], 'grip':[], 'trim':[], 'dark':[]}
     def grid(s,mat,P,UV,flip=False,normals=None):
         """P: rows x cols x 3 surface. Normals are smooth within one grid."""
         P=np.array(P); du=np.gradient(P,axis=0); dv=np.gradient(P,axis=1)
@@ -90,16 +90,22 @@ def screw(m,x,y,r,depth,z0=8.0):
 
 # ---- Karambit (ring centre stays at (8, 1.7))
 m=Mesh()
-blade(m,path([(6.7,8.9),(6.3,13.6),(10,16.6),(13.8,14.4)]),path([(9.5,8.9),(9.5,11.8),(11.4,14),(13.8,14.4)]),0.72,taper_from=0.5)
-spine=path([(8.1,9.1),(7.4,7.2),(7.4,5.2),(8,3.3)])
-for s in (-1,1):   # two rounded rails
-    tube(m,'grip',lambda t,s=s: spine(t)+np.array([s*1.0,0]),0.42,0.62,square=0.75)
-for t in (0.18,0.48,0.79):
-    c=spine(t); ring(m,'grip',c[0],c[1],0.78,0.27,0.6); ring(m,'trim',c[0],c[1],0.55,0.1,0.64)
-for t in (0.015,0.33,0.635,0.98):
-    c=spine(t); screw(m,c[0],c[1],0.27,0.72)
-ring(m,'grip',8,1.7,1.55,0.45,0.55); ring(m,'trim',8,1.7,1.12,0.12,0.42)
-tube(m,'trim',path([(6.65,9.05),(9.55,9.05)]),0.33,0.72,square=0.6)
+blade(m,path([(6.5,9.0),(6.0,14.6),(10.4,18.6),(16.4,15.4)]),path([(9.7,9.0),(9.8,12.6),(12.4,15.6),(16.4,15.4)]),0.74,taper_from=0.55)
+spine=path([(8.1,9.1),(7.55,7.2),(7.55,5.2),(8,3.2)])
+def width(t):      # chunky grip: swells for each finger, waisted between them
+    return 1.42+0.16*math.cos((t-0.17)/0.31*2*math.pi)
+tube(m,'grip',spine,width,0.7,square=0.6,n=70,k=28)
+for t in (0.19,0.49,0.79):   # three dark finger holes with raised white rims
+    c=spine(t); x=c[0]+0.22
+    for side in (1,-1):
+        tube(m,'dark',lambda u,x=x,y=c[1]: np.array([x+0.04*u,y]),0.56,0.06,z0=8+side*0.69,n=2,k=24,square=0.9)
+        P=[[[x+0.01+a*math.cos(q),c[1]+a*math.sin(q),8+side*0.78] for a in (0.01,0.56)] for q in np.linspace(0,2*math.pi,25)]
+        m.grid('dark',P,lambda i,j:(i/24,j),normals=np.array([[[0,0,side]]*2]*25,float))
+        ring(m,'grip',x+0.01,c[1],0.64,0.17,0.17,z0=8+side*0.7)
+for t in (0.035,0.955):
+    c=spine(t); screw(m,c[0],c[1],0.3,0.82)
+ring(m,'grip',8,1.7,1.6,0.52,0.62)
+tube(m,'grip',path([(6.5,9.1),(9.7,9.1)]),0.36,0.8,square=0.6)
 m.save('karambit')
 # ---- Butterfly (pins at x = 7.3 and 8.7, y = 8)
 m=Mesh()
@@ -175,8 +181,8 @@ def lava():
     d,e=cells(21,55); rock=ramp(fbm(22,12),[(12,8,8),(48,32,30)])
     a=mix(rock,(255,90,0),(0.14-e)*9); return mix(a,(255,232,120),(0.05-e)*22)
 def frost():
-    d,e=cells(31,46,2.0); a=ramp(norm(d+fbm(32)*0.4),[(236,252,255),(130,214,255),(36,110,214),(10,40,120)])
-    return stars(mix(a,(255,255,255),(0.05-e)*16),5,140,7)
+    d,e=cells(31,60,2.0); a=ramp(norm(fbm(32,5)+d*0.5+(yy-0.5)*0.35),[(244,253,255),(150,232,255),(40,190,240),(18,132,214),(120,220,250),(236,252,255)])
+    a=mix(a,(255,255,255),(0.045-e)*14); return mix(a,(255,255,255),(yy-0.78)*5)
 def sakura():
     a=ramp(warp(41,0.4),[(40,14,44),(90,28,80),(190,70,130),(255,150,190),(255,214,228)])
     im=Image.fromarray(a.astype(np.uint8)); d=ImageDraw.Draw(im); r=random.Random(6)
@@ -230,4 +236,5 @@ for i,(name,(paint,grip,trim)) in enumerate(FINISHES.items()):
     weave=((np.floor(xx*70)+np.floor(yy*24))%2)*0.07-0.035
     save(ramp(warp(80+i,0.7),grip)*(1+weave)[...,None],name+'_grip')
     save(ramp((np.sin(xx*25+fbm(90+i)*4)+1)/2,trim),name+'_trim')
+    save(ramp(fbm(95),[(8,8,12),(24,24,32)]),name+'_dark')
 print('finishes:',', '.join(FINISHES))

@@ -12,7 +12,7 @@ def R(ax,d):
 L=np.array([-0.35,0.6,0.72]); L/=np.linalg.norm(L); HV=L+(0,0,1); HV/=np.linalg.norm(HV)
 def draw(name,skin,at,scale,rz,ry=-26,rx=10,shift=(8,8),dx=0):
     M=R('x',rx)@R('y',ry)@R('z',rz); off=(np.array([shift[0]-dx,shift[1],8])-8)/16
-    for mat in ('blade','grip','trim'):
+    for mat in ('blade','grip','trim','dark'):
         f=f'{A}/mesh/{name}.{mat}.bin'
         if not os.path.exists(f): continue
         tex=np.array(Image.open(f'{A}/textures/knife/{skin}_{mat}.png').convert('RGB'),float)

@@ -17,7 +17,7 @@ import java.util.Map;
 
 /** Loads the smooth knife meshes made by tools/make_knives.py and draws them. */
 final class KnifeMesh {
-    private static final String[] MATERIALS = {"blade", "grip", "trim"};
+    private static final String[] MATERIALS = {"blade", "grip", "trim", "dark"};
     private static final int FLOATS = 8; // position, normal, uv
     private static final Map<String, float[]> CACHE = new HashMap<>();
 
