@@ -6,6 +6,7 @@ import net.minecraft.client.renderer.SubmitNodeCollector;
 import net.minecraft.client.renderer.rendertype.RenderTypes;
 import net.minecraft.client.renderer.texture.OverlayTexture;
 import net.minecraft.resources.Identifier;
+import net.minecraft.util.Mth;
 import org.joml.Matrix3f;
 import org.joml.Vector3f;
 
@@ -45,6 +46,7 @@ final class KnifeMesh {
     /** @param view turns the pose's normals back into "as the player sees it" directions */
     static void submit(String part, String skin, Matrix3f view, PoseStack pose,
                        SubmitNodeCollector collector, int light) {
+        float[][] camo = skin.equals("gecko") ? Camouflage.colors() : null;
         for (String material : MATERIALS) {
             float[] data = load(part + "." + material);
             if (data.length == 0) continue;
@@ -59,8 +61,18 @@ final class KnifeMesh {
                     float shine = (float) Math.pow(Math.max(0, n.dot(HALF)), 28);
                     float shade = Math.min(1, 0.52F + 0.38F * Math.max(0, n.dot(LIGHT)) + 0.7F * shine);
                     int c = (int) (shade * 255);
+                    int r = c, g = c, b = c;
+                    if (camo != null) {
+                        // 0 at the ring end of the knife, 2 at the far end
+                        float t = Mth.clamp((0.15F - data[i + 1]) / 0.75F, 0, 1) * 2;
+                        int from = Math.min((int) t, 1);
+                        float mix = t - from;
+                        r = (int) Math.min(255, shade * 1.15F * Mth.lerp(mix, camo[from][0], camo[from + 1][0]));
+                        g = (int) Math.min(255, shade * 1.15F * Mth.lerp(mix, camo[from][1], camo[from + 1][1]));
+                        b = (int) Math.min(255, shade * 1.15F * Mth.lerp(mix, camo[from][2], camo[from + 1][2]));
+                    }
                     buffer.addVertex(entry, data[i], data[i + 1], data[i + 2])
-                            .setColor(c, c, c, 255)
+                            .setColor(r, g, b, 255)
                             .setUv(data[i + 6], data[i + 7])
                             .setOverlay(OverlayTexture.NO_OVERLAY)
                             .setLight(light)

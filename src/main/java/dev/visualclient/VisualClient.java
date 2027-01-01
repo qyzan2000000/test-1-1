@@ -82,6 +82,7 @@ public class VisualClient implements ClientModInitializer {
             keybinds(client);
             knife(client, inspectKey);
             fullbright(client.player);
+            Camouflage.tick(client);
             world(client.level);
             Effects.tick(client);
             if (client.player.hurtTime > 0 || System.currentTimeMillis() - lastHit > 3000) combo = 0;

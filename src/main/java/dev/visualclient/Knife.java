@@ -84,7 +84,7 @@ public final class Knife {
         float rx = side * -0.17F * raise;
         float ry = 0.09F * raise;
 
-        if (custom.flag("Stay bright")) light = 0xF000F0; // full brightness, even at night
+        if (custom.flag("Stay bright") && !"gecko".equals(SKINS[Math.floorMod(custom.pick("Finish"), SKINS.length)])) light = 0xF000F0; // full brightness, even at night
 
         // The arm and knife move together: swinging, equipping and inspecting
         float down = -equip * 0.6F;

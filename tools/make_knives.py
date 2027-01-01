@@ -336,6 +336,9 @@ FINISHES={'galaxy':(galaxy,PEARL,BRIGHT),'fade':(fade,CARBON,GOLDT),'crimson':(c
  'ocean':(ocean,PEARL,[(0,120,170),(150,240,255),(0,140,190)]),
  'rainbow':(rainbow,PEARL,BRIGHT)}
 def save(a,n): Image.fromarray(np.clip(a,0,255).astype(np.uint8)).convert('RGBA').save(f'{A}/textures/knife/{n}.png')
+def scales():     # pale pebbled skin: the game tints it with the colours around you
+    d,e=cells(101,420,1.6); v=(244-np.clip(d*16,0,0.5)*90)*(1-np.clip((0.012-e)*45,0,0.35))
+    return np.repeat(v[...,None],3,-1)
 for i,(name,(paint,grip,trim)) in enumerate(FINISHES.items()):
     save(paint(),name+'_blade')
     weave=((np.floor(xx*70)+np.floor(yy*24))%2)*0.03-0.015
@@ -343,3 +346,5 @@ for i,(name,(paint,grip,trim)) in enumerate(FINISHES.items()):
     save(ramp((np.sin(xx*25+fbm(90+i)*4)+1)/2,trim),name+'_trim')
     save(ramp(yy,[(104,102,114),(122,120,134)]),name+'_dark')
 print('finishes:',', '.join(FINISHES))
+
+for part in ('blade','grip','trim','dark'): save(scales()*(0.78 if part=='dark' else 1),'gecko_'+part)
