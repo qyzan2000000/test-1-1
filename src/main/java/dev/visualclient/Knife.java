@@ -6,23 +6,18 @@ import dev.visualclient.mixin.ItemInHandRendererAccessor;
 import net.minecraft.client.player.AbstractClientPlayer;
 import net.minecraft.client.renderer.ItemInHandRenderer;
 import net.minecraft.client.renderer.SubmitNodeCollector;
-import net.minecraft.core.component.DataComponents;
-import net.minecraft.resources.Identifier;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.HumanoidArm;
-import net.minecraft.world.item.ItemDisplayContext;
-import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.item.Items;
+import org.joml.Matrix3f;
 
-import java.util.HashMap;
-import java.util.Map;
 
 /** Draws your arm holding a custom knife in place of a sword. */
 public final class Knife {
     public static final String[] NAMES = {"Off", "Butterfly", "Karambit", "Dagger"};
-    public static final String[] SKINS = {"galaxy", "fade", "crimson", "emerald", "gold", "steel"};
+    public static final String[] SKINS = {"galaxy", "fade", "crimson", "emerald", "gold", "steel",
+            "lava", "frost", "sakura", "circuit", "dragon", "void"};
     private static final long DURATION_MS = 2400;
-    private static final Map<String, ItemStack> PARTS = new HashMap<>();
+    private static final Matrix3f VIEW = new Matrix3f();
     private static long inspectStart;
 
     // Butterfly flip, as keyframes over the inspect (0 to 1). Angles are in degrees.
@@ -46,15 +41,6 @@ public final class Knife {
         return Character.toUpperCase(s.charAt(0)) + s.substring(1);
     }
 
-    private static ItemStack part(String name) {
-        String full = name + "_" + SKINS[Math.floorMod(VisualClient.config.skin, SKINS.length)];
-        return PARTS.computeIfAbsent(full, n -> {
-            ItemStack stack = new ItemStack(Items.STICK);
-            stack.set(DataComponents.ITEM_MODEL, Identifier.fromNamespaceAndPath("visualclient", n));
-            return stack;
-        });
-    }
-
     private static float smooth(float t) {
         t = Mth.clamp(t, 0, 1);
         return t * t * (3 - 2 * t);
@@ -75,6 +61,8 @@ public final class Knife {
         float p = (System.currentTimeMillis() - inspectStart) / (float) DURATION_MS;
         if (p < 0 || p > 1) p = 0;
         int side = arm == HumanoidArm.RIGHT ? 1 : -1;
+        pose.last().normal().invert(VIEW); // remember the camera's frame before posing the knife
+        Matrix3f view = new Matrix3f(VIEW);
 
         // Raise the knife toward the middle while inspecting
         float raise = smooth(p / 0.14F) * smooth((1 - p) / 0.14F);
@@ -101,9 +89,9 @@ public final class Knife {
             turn(pose, side * -20, side * (28 + track(TURN, p)), 0.48F);
             pose.translate(0, (8 - 3.5F) / 16F, 0); // held near the bottom of the handles
             float draw = 180 * Mth.clamp(equip * 2, 0, 1); // flips open as you pull it out
-            draw(renderer, player, "bali_blade", 0, 0, pose, collector, light);
-            draw(renderer, player, "bali_handle_a", -0.7F / 16F, side * track(SAFE, p), pose, collector, light);
-            draw(renderer, player, "bali_handle_b", 0.7F / 16F, side * (track(BITE, p) + draw), pose, collector, light);
+            draw(view, "bali_blade", 0, 0, pose, collector, light);
+            draw(view, "bali_handle_a", -0.7F / 16F, side * track(SAFE, p), pose, collector, light);
+            draw(view, "bali_handle_b", 0.7F / 16F, side * (track(BITE, p) + draw), pose, collector, light);
         } else if (type == 2) {
             // Reverse grip: ring up, blade curving down and forward
             turn(pose, side * (-20 + 55 * Mth.sin(smooth((p - 0.7F) / 0.25F) * Mth.PI)), side * 165, 0.62F);
@@ -112,12 +100,12 @@ public final class Knife {
             pose.translate(0, ring, 0);
             pose.mulPose(Axis.ZP.rotationDegrees(side * -1080 * smooth((p - 0.1F) / 0.6F)));
             pose.translate(0, -ring, 0);
-            draw(renderer, player, "karambit", 0, 0, pose, collector, light);
+            draw(view, "karambit", 0, 0, pose, collector, light);
         } else {
             turn(pose, side * -20, side * 20, 0.55F);
             pose.translate(0, (8 - 4.5F) / 16F + 0.7F * Mth.sin(smooth((p - 0.2F) / 0.6F) * Mth.PI), 0);
             pose.mulPose(Axis.XP.rotationDegrees(-720 * smooth((p - 0.2F) / 0.6F)));
-            draw(renderer, player, "dagger", 0, 0, pose, collector, light);
+            draw(view, "dagger", 0, 0, pose, collector, light);
         }
         pose.popPose();
     }
@@ -128,12 +116,13 @@ public final class Knife {
         pose.scale(scale, scale, scale);
     }
 
-    private static void draw(ItemInHandRenderer renderer, AbstractClientPlayer player, String name, float pin,
-                             float angle, PoseStack pose, SubmitNodeCollector collector, int light) {
+    private static void draw(Matrix3f view, String part, float pin, float angle, PoseStack pose,
+                             SubmitNodeCollector collector, int light) {
         pose.pushPose();
         pose.translate(pin, 0, 0);
         pose.mulPose(Axis.ZP.rotationDegrees(angle));
-        renderer.renderItem(player, part(name), ItemDisplayContext.NONE, pose, collector, light);
+        String skin = SKINS[Math.floorMod(VisualClient.config.skin, SKINS.length)];
+        KnifeMesh.submit(part, skin, view, pose, collector, light);
         pose.popPose();
     }
 }

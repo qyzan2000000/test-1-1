@@ -1,140 +1,233 @@
-import json, zlib, os, glob, math, random
+# Builds smooth 3D knife meshes and their finishes. Run from the project root.
+import math, os, glob, shutil, struct, random
 import numpy as np
-from PIL import Image, ImageDraw
+from PIL import Image, ImageDraw, ImageFilter
 A='src/main/resources/assets/visualclient'
-for f in glob.glob(A+'/items/*')+glob.glob(A+'/models/item/*')+glob.glob(A+'/textures/item/*'): os.remove(f)
-S=12; X0,Y0,W,H=-2,-6,22,28          # pixels per model unit, drawing area
+for d in ('items','models','textures','mesh'): shutil.rmtree(f'{A}/{d}',ignore_errors=True)
+os.makedirs(A+'/mesh'); os.makedirs(A+'/textures/knife')
 
-def curve(*pts,n=40):               # Bezier through control points
-    out=[]
-    for i in range(n+1):
-        t=i/n; q=list(pts)
-        while len(q)>1: q=[((1-t)*a[0]+t*b[0],(1-t)*a[1]+t*b[1]) for a,b in zip(q,q[1:])]
-        out.append(q[0])
-    return out
-def P(pts): return [((x-X0)*S,(y-Y0)*S) for x,y in pts]
-def blank(): return Image.new('L',(W*S,H*S),0)
-def poly(m,pts,v=255): ImageDraw.Draw(m).polygon(P(pts),fill=v)
-def disc(m,x,y,r,v=255): ImageDraw.Draw(m).ellipse(P([(x-r,y-r),(x+r,y+r)]),fill=v)
+def bez(ctrl,t):
+    q=[np.array(p,float) for p in ctrl]
+    while len(q)>1: q=[(1-t)*a+t*b for a,b in zip(q,q[1:])]
+    return q[0]
+def path(*segs):
+    """Join Bezier segments and return f(t), t in 0..1, evenly spaced by length."""
+    pts=np.array([bez(s,t) for s in segs for t in np.linspace(0,1,120)])
+    l=np.r_[0,np.cumsum(np.linalg.norm(np.diff(pts,axis=0),axis=1))]
+    return lambda t: np.array([np.interp(t*l[-1],l,pts[:,i]) for i in (0,1)])
+def unit(v):
+    n=np.linalg.norm(v); return v/n if n>1e-9 else np.array([0,0,1.0])
 
-def rects(a):                       # merge filled pixels into rectangles
-    a=a.copy(); out=[]
-    ys,xs=np.nonzero(a)
-    for y,x in zip(ys,xs):
-        if not a[y,x]: continue
-        w=1
-        while x+w<a.shape[1] and a[y,x+w]: w+=1
-        h=1
-        while y+h<a.shape[0] and a[y+h,x:x+w].all(): h+=1
-        a[y:y+h,x:x+w]=False
-        out.append((float(x/S+X0),float(y/S+Y0),float((x+w)/S+X0),float((y+h)/S+Y0)))
-    return out
-def erode(a):
-    o=a.copy()
-    o[1:]&=a[:-1]; o[:-1]&=a[1:]; o[:,1:]&=a[:,:-1]; o[:,:-1]&=a[:,1:]
-    return o
+class Mesh:
+    def __init__(s): s.q={'blade':[], 'grip':[], 'trim':[]}
+    def grid(s,mat,P,UV,flip=False,normals=None):
+        """P: rows x cols x 3 surface. Normals are smooth within one grid."""
+        P=np.array(P); du=np.gradient(P,axis=0); dv=np.gradient(P,axis=1)
+        N=np.cross(du,dv); N=np.array([[unit(n) for n in r] for r in N])
+        if flip: N=-N
+        if normals is not None: N=normals
+        for i in range(P.shape[0]-1):
+            for j in range(P.shape[1]-1):
+                s.q[mat].append([(P[a,b],N[a,b],UV(a,b)) for a,b in ((i,j),(i+1,j),(i+1,j+1),(i,j+1))])
+    def save(s,name):
+        for mat,quads in s.q.items():
+            if not quads: continue
+            with open(f'{A}/mesh/{name}.{mat}.bin','wb') as f:
+                f.write(struct.pack('>i',len(quads)))
+                for quad in quads:
+                    for p,n,uv in quad:
+                        f.write(struct.pack('>8f',*((p-8)/16),*n,*uv))
 
-def box(r,t,tex,bounds):
-    x1,y1,x2,y2=r; bx1,by1,bx2,by2=bounds
-    u=lambda x:round(min(16,max(0,(x-bx1)/(bx2-bx1)*16)),3); v=lambda y:round(min(16,max(0,(by2-y)/(by2-by1)*16)),3)
-    uv=[u(x1),v(y2),u(x2),v(y1)]
-    return {"from":[x1,y1,round(8-t/2,3)],"to":[x2,y2,round(8+t/2,3)],
-            "faces":{s:{"texture":"#"+tex,"uv":uv} for s in ("north","south","east","west","up","down")}}
+def blade(m,spine,edge,T,z0=8.0,n=70,taper_from=0.6,mat='blade'):
+    """Lofted blade: flat spine, crisp grind line, needle-thin edge."""
+    ts=np.linspace(0,1,n)
+    thick=[T*(1-0.93*max(0,(t-taper_from)/(1-taper_from))**1.6) for t in ts]
+    bands=[[(0,0.62),(0.04,0.9),(0.1,1.0)],[(0.1,1.0),(0.35,0.93),(0.56,0.82)],[(0.56,0.82),(0.78,0.43),(0.985,0.02)]]
+    for side in (1,-1):
+        for band in bands:
+            P=[[ [*(spine(t)*(1-v)+edge(t)*v), z0+side*thick[i]*h/2] for v,h in band] for i,t in enumerate(ts)]
+            mid=np.array(P)
+            du=np.gradient(mid,axis=0); dv=np.gradient(mid,axis=1); N=np.cross(du,dv)
+            N=np.array([[unit(x if x[2]*side>0 else -x) for x in r] for r in N])
+            N[-1]=N[-2]
+            m.grid(mat,P,lambda i,j:(ts[i],band[j][0]),normals=N)
+    P=[[ [*spine(t),z0+k*thick[i]*0.31] for k in (-1,1)] for i,t in enumerate(ts)]
+    out=[unit(np.r_[spine(t)-edge(t),0]) for t in ts]
+    m.grid(mat,P,lambda i,j:(ts[i],0.02),normals=np.array([[o,o] for o in out]))
+    P=[[ [*(spine(0)*(1-v)+edge(0)*v),z0+k*T/2*0.9] for k in (-1,1)] for v in np.linspace(0,1,6)]
+    d=unit(np.r_[spine(0)-spine(0.03),0]); m.grid(mat,P,lambda i,j:(0,i/5),normals=np.array([[d,d]]*6))
 
-def solid(mask,thick,edge,body):
-    """Stack thinner-outside, thicker-inside layers so the cross-section is rounded."""
-    a=np.array(mask)>127
-    ys,xs=np.nonzero(a); bounds=(xs.min()/S+X0,ys.min()/S+Y0,xs.max()/S+X0,ys.max()/S+Y0)
-    out=[]; cur=a
-    for depth,scale,tex in ((0,0.14,edge),(2,0.38,edge),(2,0.6,edge),(2,0.8,body),(3,0.93,body),(4,1.0,body)):
-        for _ in range(depth): cur=erode(cur)
-        out+=[box(r,round(thick*scale,3),tex,bounds) for r in rects(cur)]
-    return out
-def flat(mask,thick,tex):
-    a=np.array(mask)>127; ys,xs=np.nonzero(a); b=(xs.min()/S+X0,ys.min()/S+Y0,xs.max()/S+X0,ys.max()/S+Y0)
-    return [box(r,thick,tex,b) for r in rects(a)]
+def tube(m,mat,f,rx,rz,z0=8.0,n=48,k=20,closed=False,square=1.0):
+    """Sweep a rounded cross-section along a path; rx is in-plane, rz is depth."""
+    ts=np.linspace(0,1,n); rxf=rx if callable(rx) else (lambda t:rx); rzf=rz if callable(rz) else (lambda t:rz)
+    P=[];N=[]
+    for t in ts:
+        c=f(t); e=0.004
+        a,b=(f((t-e)%1),f((t+e)%1)) if closed else (f(max(0,t-e)),f(min(1,t+e)))
+        d=unit(b-a); side=np.array([-d[1],d[0]])
+        row=[];nr=[]
+        for a_ in np.linspace(0,2*math.pi,k+1):
+            cs,sn=math.cos(a_),math.sin(a_)
+            cx=math.copysign(abs(cs)**square,cs); cz=math.copysign(abs(sn)**square,sn)
+            row.append([*(c+side*cx*rxf(t)),z0+cz*rzf(t)])
+            nr.append(unit(np.r_[side*math.copysign(abs(cs)**(2-square),cs)/rxf(t), math.copysign(abs(sn)**(2-square),sn)/rzf(t)]))
+        P.append(row);N.append(nr)
+    m.grid(mat,P,lambda i,j:(ts[i],j/k),normals=np.array(N))
+    if not closed:
+        for i,s in ((0,-1),(n-1,1)):
+            c=f(ts[i]); d=unit(np.r_[f(min(1,ts[i]+0.004))-f(max(0,ts[i]-0.004)),0])*s
+            cap=[[[*c,z0]]*(k+1),P[i]]
+            m.grid(mat,cap,lambda a,b:(ts[i],b/k),normals=np.array([[d]*(k+1)]*2))
+def ring(m,mat,x,y,R,r,rz=None,z0=8.0):
+    circ=lambda t: np.array([x+R*math.cos(2*math.pi*t),y+R*math.sin(2*math.pi*t)])
+    tube(m,mat,circ,r,rz or r,z0=z0,n=44,k=14,closed=True)
+def screw(m,x,y,r,depth,z0=8.0):
+    for s in (1,-1):
+        prof=[(r,0),(r,depth*0.8),(r*0.75,depth),(r*0.4,depth*1.05),(0.01,depth*1.07)]
+        P=[[[x+a*math.cos(t),y+a*math.sin(t),z0+s*h] for a,h in prof] for t in np.linspace(0,2*math.pi,25)]
+        N=[[unit(np.array([math.cos(t)*w,math.sin(t)*w,s*(1-w)])) for w in (1,0.9,0.5,0.25,0)] for t in np.linspace(0,2*math.pi,25)]
+        m.grid('trim',P,lambda i,j:(i/24,j/4),normals=np.array(N))
 
-parts={}
-# ---- Karambit: claw blade with a needle tip; ring centre stays at (8, 1.7)
-m=blank(); poly(m,curve((6.9,8.8),(6.6,15.4),(11.5,16.2),(16.4,10.4))+curve((16.4,10.4),(11.6,13.4),(9.2,12.4),(9.4,8.8)))
-k=solid(m,0.8,'edge','skin')
-g=blank(); poly(g,curve((6.8,9.2),(7.9,7.0),(6.3,5.4),(7.2,2.8))+curve((9.0,2.9),(10.2,4.2),(8.8,4.9),(9.4,5.9))+curve((9.4,5.9),(10.2,6.9),(9.0,7.4),(9.6,9.2)))
-for y,r in ((4.3,0.55),(6.0,0.62),(7.7,0.55)): disc(g,8.15,y,r,0)
-k+=solid(g,1.35,'grip','grip')
-for y,r in ((4.3,0.55),(6.0,0.62),(7.7,0.55)):          # metal liners in the holes
-    c=blank(); disc(c,8.15,y,r+0.2); disc(c,8.15,y,r,0); k+=flat(c,1.45,'trim')
-c=blank(); disc(c,8,1.7,1.95); disc(c,8,1.7,1.15,0); k+=solid(c,1.1,'grip','grip')
-c=blank(); poly(c,[(6.75,8.7),(9.55,8.7),(9.55,9.35),(6.75,9.35)]); k+=flat(c,1.45,'trim')
-parts['karambit']=k
-# ---- Butterfly: pins at x=7.3 and 8.7, y=8
-m=blank(); poly(m,curve((6.9,7.5),(7.6,7.0),(8.4,7.0),(9.1,7.5))+curve((9.1,7.5),(9.5,9.4),(8.6,9.6),(9.35,10.8))
-    +curve((9.35,10.8),(9.6,14.5),(9.1,17),(7.7,19.6))+curve((7.7,19.6),(7.9,17.4),(7.4,16.4),(6.65,15.2))
-    +curve((6.65,15.2),(6.5,12.5),(6.65,11),(6.75,10.6))+curve((6.75,10.6),(7.4,9.6),(6.5,9.2),(6.9,7.5)))
-for x in (7.3,8.7): disc(m,x,8,0.28,0)
-b=solid(m,0.75,'edge','skin')
-c=blank(); poly(c,curve((8.15,10.6),(7.7,11),(7.75,15),(8.05,15.8))+curve((8.05,15.8),(8.4,15),(8.45,11),(8.15,10.6))); b+=flat(c,0.8,'dark')
-parts['bali_blade']=b
-for n,sg in (('a',-1),('b',1)):
-    g=blank(); poly(g,curve((7.35,8.1),(7.3,9.0),(8.7,9.0),(8.65,8.1))+curve((8.65,8.1),(8.45,4),(9.0,0),(8.65,-2.0))
-        +curve((8.65,-2.0),(8.5,-3.0),(7.5,-3.0),(7.35,-2.0))+curve((7.35,-2.0),(7.0,0),(7.55,4),(7.35,8.1)))
-    for y in (-0.3,1.9,4.1): 
-        c=blank(); poly(c,curve((8,y),(8.6,y+0.2),(8.6,y+1.4),(8,y+1.6))+curve((8,y+1.6),(7.4,y+1.4),(7.4,y+0.2),(8,y)))
-        g=Image.fromarray(np.where(np.array(c)>127,0,np.array(g)).astype(np.uint8))
-    h=solid(g,1.15,'grip','grip')
-    for y in (8,-1.6):
-        c=blank(); disc(c,8,y,0.38); h+=flat(c,1.3,'trim')
-    parts['bali_handle_'+n]=h
+# ---- Karambit (ring centre stays at (8, 1.7))
+m=Mesh()
+blade(m,path([(6.8,8.9),(6.4,15.6),(11.6,16.6),(16.6,10.2)]),path([(9.4,8.9),(9.2,12.6),(12.2,13.6),(16.6,10.2)]),0.72,taper_from=0.45)
+spine=path([(8.1,9.1),(8.9,7.2),(7.4,5.0),(8,3.3)])
+for s in (-1,1):   # two rounded rails
+    tube(m,'grip',lambda t,s=s: spine(t)+np.array([s*(1.0+0.12*math.sin(t*math.pi*3)*(s>0)),0]),0.42,0.62,square=0.75)
+for t in (0.18,0.48,0.79):
+    c=spine(t); ring(m,'grip',c[0],c[1],0.78,0.27,0.6); ring(m,'trim',c[0],c[1],0.55,0.1,0.64)
+for t in (0.015,0.33,0.635,0.98):
+    c=spine(t); screw(m,c[0],c[1],0.27,0.72)
+ring(m,'grip',8,1.7,1.55,0.45,0.55); ring(m,'trim',8,1.7,1.12,0.12,0.42)
+tube(m,'trim',path([(6.65,9.05),(9.55,9.05)]),0.33,0.72,square=0.6)
+m.save('karambit')
+# ---- Butterfly (pins at x = 7.3 and 8.7, y = 8)
+m=Mesh()
+blade(m,path([(7.0,9.6),(6.8,12),(6.75,14.5),(6.9,16)],[(6.9,16),(7.5,17.2),(7.9,18.2),(7.7,19.8)]),
+        path([(9.1,9.6),(9.5,11),(9.6,14.5),(9.1,17)],[(9.1,17),(8.7,18.4),(8.2,19.2),(7.7,19.8)]),0.66,taper_from=0.68)
+tube(m,'blade',path([(8,6.9),(8,10)]),lambda t:1.25-0.15*math.sin(t*math.pi),0.3,square=0.4)
+tube(m,'trim',path([(8.15,11),(8.15,15.2)]),0.13,0.36)
+for x in (7.3,8.7): screw(m,x,8,0.3,0.72)
+m.save('bali_blade')
+for name,s in (('bali_handle_a',-1),('bali_handle_b',1)):
+    m=Mesh()   # pin at (8, 8), hanging down
+    for e in (-1,1):
+        tube(m,'grip',path([(8+e*0.46,8.5),(8+e*0.4,4),(8+e*0.66+s*0.12,0),(8+e*0.46,-2.4)]),0.2,0.55,square=0.7)
+    for y in (8.35,-2.3): tube(m,'grip',path([(7.55,y),(8.45,y)]),0.34,0.55,square=0.7)
+    for y in (6.0,3.4,0.8): ring(m,'grip',8,y,0.46,0.14,0.5)
+    for y in (4.7,2.1,-0.6): tube(m,'trim',path([(7.65,y),(8.35,y)]),0.12,0.4)
+    screw(m,8,8,0.34,0.68); screw(m,8,-1.7,0.3,0.66)
+    m.save(name)
 # ---- Dagger
-m=blank(); poly(m,curve((6.9,8),(6.9,11),(5.9,14),(8,20.4))+curve((8,20.4),(10.1,14),(9.1,11),(9.1,8)))
-k=solid(m,0.9,'edge','skin')
-c=blank(); poly(c,[(7.85,9),(8.15,9),(8.02,17.5),(7.98,17.5)]); k+=flat(c,0.96,'edge')
-g=blank(); poly(g,curve((7.2,7.5),(8.0,5.5),(6.7,3.5),(7.4,1.6))+curve((8.6,1.6),(9.3,3.5),(8.0,5.5),(8.8,7.5))); k+=solid(g,1.4,'grip','grip')
-for y in (2.8,4.2,5.6):
-    c=blank(); poly(c,[(7.35,y),(8.65,y+0.45),(8.65,y+0.75),(7.35,y+0.3)]); k+=flat(c,1.48,'trim')
-c=blank(); poly(c,curve((4.9,8.9),(6.4,7.3),(7.2,7.2),(8,7.2))+curve((8,7.2),(8.8,7.2),(9.6,7.3),(11.1,8.9))
-    +curve((11.1,8.9),(9.4,8.2),(6.6,8.2),(4.9,8.9))); k+=solid(c,1.6,'trim','trim')
-c=blank(); poly(c,curve((7.2,1.8),(6.4,0.6),(8,-0.6),(8,-0.9))+curve((8,-0.9),(8,-0.6),(9.6,0.6),(8.8,1.8))); k+=solid(c,1.5,'trim','trim')
-parts['dagger']=k
+m=Mesh()
+for s,e in ((path([(8,8.2),(7.9,14),(8,18),(8,20.6)]),path([(9.15,8.2),(9.1,11),(10.4,15),(8,20.6)])),
+            (path([(8,8.2),(8.1,14),(8,18),(8,20.6)]),path([(6.85,8.2),(6.9,11),(5.6,15),(8,20.6)]))):
+    blade(m,s,e,0.8,taper_from=0.55)
+tube(m,'grip',path([(8,7.6),(8,1.6)]),lambda t:0.72+0.2*math.sin(t*math.pi),lambda t:0.62+0.14*math.sin(t*math.pi))
+for y in (6.6,5.3,4.0,2.7): ring_=tube(m,'trim',path([(7.1,y-0.18),(8.9,y+0.18)]),0.11,0.82,square=0.7)
+tube(m,'trim',path([(5.0,8.9),(6.6,7.4),(9.4,7.4),(11.0,8.9)]),lambda t:0.22+0.33*math.sin(t*math.pi),lambda t:0.3+0.5*math.sin(t*math.pi))
+tube(m,'trim',path([(8,1.9),(8,-0.7)]),lambda t:0.95*math.sin(math.pi*(0.25+0.72*t))+0.05,lambda t:0.8*math.sin(math.pi*(0.25+0.72*t))+0.05)
+screw(m,8,7.6,0.42,1.05)
+m.save('dagger')
 
-# ---- Finishes: swirled multi-colour textures
-T=64
-def noise(seed,n):
-    r=random.Random(seed); im=Image.new('L',(n,n)); im.putdata([r.randrange(256) for _ in range(n*n)])
+# ---- Finishes. u runs base to tip, v runs spine to edge.
+T=256
+yy,xx=np.mgrid[0:T,0:T]/(T-1)
+def noise(seed,nx,ny=None):
+    r=random.Random(seed); ny=ny or nx
+    im=Image.new('L',(nx,ny)); im.putdata([r.randrange(256) for _ in range(nx*ny)])
     return np.array(im.resize((T,T),Image.BICUBIC),float)/255
-def paint(name,stops,seed=3,swirl=1.0,stars=0.0,lift=0.0,diag=0.65):
-    yy,xx=np.mgrid[0:T,0:T]/(T-1)
-    n1,n2,n3=noise(seed,5),noise(seed+1,9),noise(seed+2,17)
-    t=(diag*(xx*0.6+(1-yy)*0.4)+swirl*(0.55*n1+0.3*n2+0.15*n3-0.5)*1.3+(1-diag)*n1)
-    t=np.clip((t-t.min())/(t.max()-t.min()),0,1)
-    pos=np.linspace(0,1,len(stops))
-    rgb=np.stack([np.interp(t,pos,[s[c] for s in stops]) for c in range(3)],-1)
-    sheen=np.exp(-((xx+yy*0.55-0.72)/0.07)**2)*0.35       # diagonal glint
-    rgb=rgb+(255-rgb)*(sheen+lift)[...,None]
-    r=np.random.RandomState(seed)
-    rgb[r.rand(T,T)<stars]=(245,248,255)
-    os.makedirs(A+'/textures/item',exist_ok=True)
-    Image.fromarray(np.clip(rgb,0,255).astype(np.uint8)).convert('RGBA').save(f'{A}/textures/item/{name}.png')
-# skin -> (blade colours, handle colours, trim colours, extra options)
-WHITE=[(196,200,214),(240,242,248),(255,255,255),(222,226,238)]
-BLACK=[(34,36,48),(96,102,124),(46,50,66),(132,138,162)]
-SILVER=[(120,126,140),(220,224,232),(150,156,170)]
-GOLDT=[(140,92,20),(255,226,130),(190,140,40)]
-skins={
- 'galaxy':([(8,6,34),(40,20,120),(120,40,200),(235,80,190),(60,120,255),(40,225,230),(20,14,70)],WHITE,SILVER,dict(stars=0.012,swirl=1.4,diag=0.35)),
- 'fade':([(255,232,80),(255,150,50),(255,60,130),(180,50,220),(80,90,255),(60,200,255)],BLACK,GOLDT,dict(swirl=0.25,diag=0.9)),
- 'crimson':([(18,0,4),(110,0,18),(235,20,30),(255,130,40),(150,0,20),(20,0,6)],BLACK,SILVER,dict(swirl=1.6,diag=0.3)),
- 'emerald':([(2,34,30),(0,110,90),(20,200,120),(190,255,120),(0,170,170),(3,50,60)],BLACK,SILVER,dict(swirl=1.5,diag=0.4)),
- 'gold':([(120,66,8),(224,150,30),(255,222,100),(255,250,200),(210,130,20),(255,205,70)],BLACK,GOLDT,dict(swirl=0.9,diag=0.5)),
- 'steel':([(80,88,100),(200,206,216),(110,118,132),(245,248,252),(96,104,118),(190,196,208)],BLACK,SILVER,dict(swirl=2.2,diag=0.2))}
-paint('dark',[(16,16,22),(44,46,58)],seed=9)
-for s,(blade,grip,trim,o) in skins.items():
-    paint(s+'_skin',blade,**o); paint(s+'_edge',blade,lift=0.42,**o)
-    paint(s+'_grip',grip,seed=11,swirl=0.5); paint(s+'_trim',trim,seed=21,swirl=0.4)
-for d in (A+'/models/item',A+'/items'): os.makedirs(d,exist_ok=True)
-for n,els in parts.items():
-    json.dump({"textures":{"particle":"#skin"},"elements":els},open(f'{A}/models/item/{n}.json','w'),separators=(',',':'))
-    for s in skins:
-        tex={k:f"visualclient:item/{s}_{k}" for k in ('skin','edge','grip','trim')}; tex['dark']='visualclient:item/dark'
-        json.dump({"parent":f"visualclient:item/{n}","textures":tex},open(f'{A}/models/item/{n}_{s}.json','w'))
-        json.dump({"model":{"type":"minecraft:model","model":f"visualclient:item/{n}_{s}"}},open(f'{A}/items/{n}_{s}.json','w'))
-    print(n,len(els))
+def fbm(seed,base=4): return (noise(seed,base)*0.5+noise(seed+1,base*2)*0.27+noise(seed+2,base*4)*0.15+noise(seed+3,base*8)*0.08)
+def ramp(t,stops):
+    t=np.clip(t,0,1); p=np.linspace(0,1,len(stops))
+    return np.stack([np.interp(t,p,[c[i] for c in stops]) for i in range(3)],-1)
+def norm(a): return (a-a.min())/(a.max()-a.min())
+def mix(a,b,w): return a+(np.array(b,float)-a)*np.clip(w,0,1)[...,None]
+def stars(a,seed,count,big=6):
+    im=Image.fromarray(np.clip(a,0,255).astype(np.uint8)); d=ImageDraw.Draw(im); r=random.Random(seed)
+    for i in range(count):
+        x,y=r.randrange(T),r.randrange(T); d.point((x,y),fill=(255,255,255))
+        if i<big:
+            d.line((x-4,y,x+4,y),fill=(205,220,255)); d.line((x,y-4,x,y+4),fill=(205,220,255)); d.ellipse((x-1,y-1,x+1,y+1),fill=(255,255,255))
+    return np.array(im,float)
+def warp(seed,k=0.5): return norm(xx*0.6+yy*0.25+(fbm(seed)-0.5)*k*2)
+def cells(seed,n,stretch=2.2):
+    r=np.random.RandomState(seed); pts=r.rand(n,2)
+    d=np.sort(np.stack([np.hypot((xx-px)*stretch,yy-py) for px,py in pts]),axis=0)
+    return d[0],d[1]-d[0]
+
+def galaxy():
+    a=ramp(norm(fbm(3)+xx*0.35),[(6,4,26),(28,14,86),(104,34,180),(212,70,190),(70,90,240),(18,12,70)])
+    a=mix(a,(60,240,230),(fbm(40,5)-0.56)*4); a=mix(a,(4,2,16),(fbm(50,3)-0.58)*4)
+    return stars(a,1,520,9)
+def fade(): return ramp(warp(8,0.16),[(255,236,90),(255,150,46),(255,54,128),(176,46,222),(80,86,255),(70,205,255)])
+def crimson():
+    a=ramp(warp(5,0.8),[(10,0,2),(90,0,14),(215,12,26),(70,0,10),(245,40,30),(20,0,4)])
+    web=np.abs(fbm(15,7)-0.5); return mix(a,(8,0,2),(0.035-web)*40)
+def emerald():
+    a=ramp(warp(6,1.0),[(1,28,24),(0,112,82),(24,208,126),(0,64,66),(150,255,170),(0,120,110),(2,30,34)]); return stars(a,4,90,2)
+def gold():
+    a=ramp(warp(9,0.5),[(138,82,10),(238,170,34),(255,232,128),(196,122,16),(255,214,82),(255,247,190)])
+    return mix(a,(120,72,8),(0.16-cells(3,60,1.6)[1])*3)
+def steel():     # damascus
+    f=fbm(12,4)*9+yy*3; return ramp((np.sin(f*2*math.pi)+1)/2,[(86,94,108),(150,158,172),(232,236,244)])
+def lava():
+    d,e=cells(21,55); rock=ramp(fbm(22,12),[(12,8,8),(48,32,30)])
+    a=mix(rock,(255,90,0),(0.14-e)*9); return mix(a,(255,232,120),(0.05-e)*22)
+def frost():
+    d,e=cells(31,46,2.0); a=ramp(norm(d+fbm(32)*0.4),[(236,252,255),(130,214,255),(36,110,214),(10,40,120)])
+    return stars(mix(a,(255,255,255),(0.05-e)*16),5,140,7)
+def sakura():
+    a=ramp(warp(41,0.4),[(40,14,44),(90,28,80),(190,70,130),(255,150,190),(255,214,228)])
+    im=Image.fromarray(a.astype(np.uint8)); d=ImageDraw.Draw(im); r=random.Random(6)
+    for _ in range(46):
+        x,y,s,rot=r.randrange(T),r.randrange(T),r.randrange(4,11),r.random()*6.28
+        col=r.choice([(255,190,215),(255,230,240),(244,130,176)])
+        for i in range(5):
+            t=rot+i*6.283/5; cx,cy=x+math.cos(t)*s*0.55/2,y+math.sin(t)*s*0.55
+            d.ellipse((cx-s*0.2,cy-s*0.4,cx+s*0.2,cy+s*0.4),fill=col)
+        d.ellipse((x-1,y-1,x+1,y+1),fill=(255,214,90))
+    return np.array(im,float)
+def circuit():
+    im=Image.fromarray(ramp(fbm(51),[(4,10,16),(14,30,40)]).astype(np.uint8)); d=ImageDraw.Draw(im); r=random.Random(9)
+    for _ in range(70):
+        x,y=r.randrange(0,T,12),r.randrange(0,T,14); col=r.choice([(0,255,214),(0,190,255),(255,40,200)])
+        pts=[(x,y)]
+        for i in range(3):
+            if i%2==0: x+=r.randrange(12,48)
+            else: s=r.choice([-1,1])*14; x+=14; y+=s
+            pts.append((x,y))
+        d.line(pts,fill=col,width=2); d.ellipse((x-4,y-4,x+4,y+4),outline=col,width=2)
+    glow=np.array(im.filter(ImageFilter.GaussianBlur(4)),float)
+    return np.clip(np.array(im,float)+glow*0.9,0,255)
+def dragon():
+    gx=xx*15; gy=yy*8+(np.floor(gx)%2)*0.5
+    fx,fy=gx%1,(gy%1)-0.5; r=np.hypot(fx*0.9,fy*1.5)
+    a=ramp(warp(61,0.3),[(255,196,40),(226,66,20),(150,10,40),(70,0,90),(16,8,50)])
+    a=a*(1.15-0.7*np.clip(r,0,1))[...,None]; return mix(a,(255,214,130),1-np.abs(r-0.72)*11)
+def void():
+    ang=np.arctan2(yy-0.45,(xx-0.55)*2.4); d=np.hypot((xx-0.55)*2.4,yy-0.45)
+    swirl=(np.sin(ang*3+d*17+fbm(71)*5)+1)/2
+    a=ramp(swirl*np.clip(1.25-d*0.7,0,1),[(2,0,8),(24,0,52),(96,20,190),(190,120,255),(255,240,255)])
+    return stars(mix(a,(0,0,0),(0.2-d)*8),7,220,4)
+
+# name -> (painter, handle colours, trim colours)
+PEARL=[(188,192,208),(246,247,252),(206,214,238),(255,255,255),(214,204,232)]
+CARBON=[(22,23,30),(54,58,72),(28,30,40),(70,74,92)]
+SILVER=[(140,148,164),(240,243,250),(170,176,190)]
+GOLDT=[(150,98,20),(255,226,130),(196,146,40)]
+FINISHES={'galaxy':(galaxy,PEARL,SILVER),'fade':(fade,CARBON,GOLDT),'crimson':(crimson,CARBON,SILVER),
+ 'emerald':(emerald,CARBON,GOLDT),'gold':(gold,CARBON,GOLDT),'steel':(steel,CARBON,SILVER),
+ 'lava':(lava,[(24,16,14),(58,40,34),(20,14,12)],[(255,96,0),(255,200,80),(200,50,0)]),
+ 'frost':(frost,PEARL,[(70,160,230),(210,245,255),(90,190,255)]),
+ 'sakura':(sakura,PEARL,[(214,90,140),(255,196,214),(232,120,166)]),
+ 'circuit':(circuit,CARBON,[(0,150,140),(100,255,230),(0,190,200)]),
+ 'dragon':(dragon,[(40,6,10),(100,18,20),(30,4,8)],GOLDT),
+ 'void':(void,CARBON,[(90,30,170),(206,160,255),(110,50,200)])}
+def save(a,n): Image.fromarray(np.clip(a,0,255).astype(np.uint8)).convert('RGBA').save(f'{A}/textures/knife/{n}.png')
+for i,(name,(paint,grip,trim)) in enumerate(FINISHES.items()):
+    save(paint(),name+'_blade')
+    weave=((np.floor(xx*70)+np.floor(yy*24))%2)*0.07-0.035
+    save(ramp(warp(80+i,0.7),grip)*(1+weave)[...,None],name+'_grip')
+    save(ramp((np.sin(xx*25+fbm(90+i)*4)+1)/2,trim),name+'_trim')
+print('finishes:',', '.join(FINISHES))

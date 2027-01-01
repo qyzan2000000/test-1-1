@@ -1,32 +1,27 @@
-# Textured close-up of every knife (software renderer, run from the project root)
-import json, math
+# Renders the knife meshes with the same lighting as Knife.java. Run from the project root.
+import math, struct, os
 import numpy as np
-from PIL import Image, ImageDraw
+from PIL import Image, ImageDraw, ImageFont
 A='src/main/resources/assets/visualclient'
-W,H=1800,1200
-img=np.zeros((H,W,3)); img[:]=np.linspace(46,18,H)[:,None,None]; img[...,2]*=1.25
+W,H=2400,2100
+img=np.zeros((H,W,3)); img[:]=np.linspace(44,14,H)[:,None,None]; img[...,2]*=1.3
 zb=np.full((H,W),-1e18)
 def R(ax,d):
     a=math.radians(d); c,s=math.cos(a),math.sin(a); m=np.eye(3); i,j={'x':(1,2),'y':(2,0),'z':(0,1)}[ax]
     m[i,i]=c; m[j,j]=c; m[i,j]=-s; m[j,i]=s; return m
-def draw(name,skin,at,scale,rz,ry=-24,rx=8,shift=(8,8),dx=0):
-    tex={k:np.array(Image.open(f'{A}/textures/item/{skin}_{k}.png').convert('RGB'),float) for k in ('skin','edge','grip','trim')}
-    tex['dark']=np.array(Image.open(f'{A}/textures/item/dark.png').convert('RGB'),float)
-    M=R('x',rx)@R('y',ry)@R('z',rz)
-    light=np.array([-0.35,0.55,0.76])
-    for e in json.load(open(f'{A}/models/item/{name}.json'))['elements']:
-        (x1,y1,z1),(x2,y2,z2)=e['from'],e['to']
-        f=e['faces']['south']; u1,v1,u2,v2=f['uv']; t=tex[f['texture'][1:]]
-        faces=[((0,0,1),[(x1,y1,z2),(x2,y1,z2),(x2,y2,z2),(x1,y2,z2)]),((1,0,0),[(x2,y1,z1),(x2,y1,z2),(x2,y2,z2),(x2,y2,z1)]),
-               ((-1,0,0),[(x1,y1,z1),(x1,y1,z2),(x1,y2,z2),(x1,y2,z1)]),((0,1,0),[(x1,y2,z1),(x2,y2,z1),(x2,y2,z2),(x1,y2,z2)]),
-               ((0,-1,0),[(x1,y1,z1),(x2,y1,z1),(x2,y1,z2),(x1,y1,z2)])]
-        for n,q in faces:
-            nv=M@np.array(n,float)
-            if nv[2]<=0: continue
-            shade=0.55+0.5*max(0,nv@light)
-            pts=[M@(np.array(p,float)-(shift[0]-dx,shift[1],8)) for p in q]
-            s=[(at[0]+p[0]*scale,at[1]-p[1]*scale,p[2]) for p in pts]
-            uv=[((min(max(p[0],x1),x2)-x1)/max(x2-x1,1e-6)*(u2-u1)+u1,(y2-p[1])/max(y2-y1,1e-6)*(v2-v1)+v1) for p in q]
+L=np.array([-0.35,0.6,0.72]); L/=np.linalg.norm(L); HV=L+(0,0,1); HV/=np.linalg.norm(HV)
+def draw(name,skin,at,scale,rz,ry=-26,rx=10,shift=(8,8),dx=0):
+    M=R('x',rx)@R('y',ry)@R('z',rz); off=(np.array([shift[0]-dx,shift[1],8])-8)/16
+    for mat in ('blade','grip','trim'):
+        f=f'{A}/mesh/{name}.{mat}.bin'
+        if not os.path.exists(f): continue
+        tex=np.array(Image.open(f'{A}/textures/knife/{skin}_{mat}.png').convert('RGB'),float)
+        data=open(f,'rb').read(); q=np.frombuffer(data[4:],'>f4').reshape(-1,4,8).astype(float)
+        for quad in q:
+            p=(quad[:,:3]-off)@M.T*16; n=quad[:,3:6]@M.T
+            n=np.where(n[:,2:3]<-0.2,-n,n)
+            shade=np.minimum(1,0.52+0.38*np.maximum(0,n@L)+0.7*np.maximum(0,n@HV)**28)
+            s=[(at[0]+v[0]*scale,at[1]-v[1]*scale,v[2]) for v in p]
             for tri in ((0,1,2),(0,2,3)):
                 (ax,ay,az),(bx,by,bz),(cx,cy,cz)=[s[i] for i in tri]
                 den=(by-cy)*(ax-cx)+(cx-bx)*(ay-cy)
@@ -37,14 +32,21 @@ def draw(name,skin,at,scale,rz,ry=-24,rx=8,shift=(8,8),dx=0):
                 d=l0*az+l1*bz+l2*cz
                 sub=zb[ly:hy+1,lx:hx+1]; ok=(l0>=-1e-6)&(l1>=-1e-6)&(l2>=-1e-6)&(d>sub)
                 if not ok.any(): continue
-                U=sum(l*uv[i][0] for l,i in zip((l0,l1,l2),tri))[ok]; V=sum(l*uv[i][1] for l,i in zip((l0,l1,l2),tri))[ok]
-                col=t[np.clip((V/16*63).round().astype(int),0,63),np.clip((U/16*63).round().astype(int),0,63)]
-                sub[ok]=d[ok]; img[ly:hy+1,lx:hx+1][ok]=np.clip(col*shade,0,255)
-draw('karambit','galaxy',(430,600),46,-28,shift=(10,8))
-for dx,n in ((-0.72,'bali_handle_a'),(0.72,'bali_handle_b'),(0,'bali_blade')):
-    draw(n,'fade',(990,610),41,-24,shift=(8,8),dx=dx)
-draw('dagger','crimson',(1500,610),43,-24,shift=(8,9.5))
-for i,s in enumerate(('emerald','gold','steel')):
-    draw('karambit',s,(330+i*600,1060),19,-70,shift=(9,8))
-out=Image.fromarray(img.astype(np.uint8)).resize((1200,800),Image.LANCZOS)
+                ip=lambda vals: sum(l*vals[i] for l,i in zip((l0,l1,l2),tri))[ok]
+                U=ip(quad[:,6]); V=ip(quad[:,7]); S=ip(shade)
+                col=tex[np.clip((V*255).astype(int),0,255),np.clip((U*255).astype(int),0,255)]
+                sub[ok]=d[ok]; img[ly:hy+1,lx:hx+1][ok]=col*S[:,None]
+# three knives up close
+draw('karambit','galaxy',(470,620),62,-30,shift=(10.4,8))
+for dx,n in ((-0.7,'bali_handle_a'),(0.7,'bali_handle_b'),(0,'bali_blade')):
+    draw(n,'sakura',(1300,640),48,-26,shift=(8,8.6),dx=dx)
+draw('dagger','void',(2000,640),52,-26,shift=(8,10))
+# every finish
+names=['galaxy','fade','crimson','emerald','gold','steel','lava','frost','sakura','circuit','dragon','void']
+for i,s in enumerate(names):
+    draw('karambit',s,(330+(i%4)*580,1390+(i//4)*270),29,-74,ry=-18,shift=(9.6,8))
+out=Image.fromarray(np.clip(img,0,255).astype(np.uint8)).resize((1200,1050),Image.LANCZOS)
+d=ImageDraw.Draw(out); font=ImageFont.load_default(size=20)
+for i,s in enumerate(names):
+    d.text((165+(i%4)*290,(1390+(i//4)*270)//2+55),s.title(),fill=(230,232,245),font=font,anchor='mm')
 out.save('/tmp/knife-preview.png')
