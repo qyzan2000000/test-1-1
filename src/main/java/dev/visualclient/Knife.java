@@ -15,7 +15,8 @@ import org.joml.Quaternionf;
 /** Draws your arm holding a custom knife in place of a sword. */
 public final class Knife {
     static final String[] SKINS = {"galaxy", "fade", "crimson", "emerald", "gold", "steel",
-            "lava", "frost", "sakura", "circuit", "dragon", "void"};
+            "lava", "frost", "sakura", "circuit", "dragon", "void",
+            "gecko", "tiger", "snake", "camo", "ocean", "rainbow"};
     private static final long DURATION_MS = 2400;
     private static final Matrix3f VIEW = new Matrix3f();
     private static long inspectStart;
@@ -25,6 +26,11 @@ public final class Knife {
     private static final float[] BITE = {0, 0, 180, 360, 180, 360, 720, 720};
     private static final float[] SAFE = {0, 0, 0, -180, -360, -360, -360, -360};
     private static final float[] TURN = {0, -25, 35, -40, 50, -20, 0, 0};
+
+    // Karambit inspect: spin on the ring, show one face, show the other, spin back into the grip
+    private static final float[] K_TIMES = {0.00F, 0.06F, 0.38F, 0.52F, 0.68F, 0.92F, 1.00F};
+    private static final float[] K_SPIN = {0, 30, -720, -720, -720, -1440, -1440};
+    private static final float[] K_SHOW = {0, 0, 0, 60, -55, 0, 0};
 
     public static void inspect() {
         if (System.currentTimeMillis() - inspectStart > duration()) {
@@ -46,9 +52,13 @@ public final class Knife {
     }
 
     private static float track(float[] values, float p) {
-        for (int i = 1; i < TIMES.length; i++) {
-            if (p <= TIMES[i]) {
-                return Mth.lerp(smooth((p - TIMES[i - 1]) / (TIMES[i] - TIMES[i - 1])), values[i - 1], values[i]);
+        return track(TIMES, values, p);
+    }
+
+    private static float track(float[] times, float[] values, float p) {
+        for (int i = 1; i < times.length; i++) {
+            if (p <= times[i]) {
+                return Mth.lerp(smooth((p - times[i - 1]) / (times[i] - times[i - 1])), values[i - 1], values[i]);
             }
         }
         return values[values.length - 1];
@@ -105,8 +115,8 @@ public final class Knife {
         } else if (type == 2) {
             // Reverse grip, measured from the reference: ring up at the thumb, blade sweeping inward
             pose.translate(side * -0.0032F, 0.1874F, 0.01F);
-            turn(pose, side * (-5 + 55 * Mth.sin(smooth((p - 0.7F) / 0.25F) * Mth.PI)), 0, 0.61F);
-            pose.mulPose(Axis.ZP.rotationDegrees(side * -1080 * smooth((p - 0.1F) / 0.6F))); // spins on the ring
+            turn(pose, side * (-5 + track(K_TIMES, K_SHOW, p)), 0, 0.61F);
+            pose.mulPose(Axis.ZP.rotationDegrees(side * track(K_TIMES, K_SPIN, p))); // spins on the ring
             if (side < 0) pose.mulPose(Axis.YP.rotationDegrees(180)); // curve the other way for left hand
             pose.translate(0, (8 - 1.7F) / 16F, 0);
             draw(view, "karambit", 0, 0, pose, collector, light);

@@ -181,11 +181,6 @@ for j in range(len(gys)-1):              # marching squares: smooth, watertight 
             for k in range(1,len(vs_)-1,2):
                 q=[vs_[0],vs_[k],vs_[k+1],vs_[min(k+2,len(vs_)-1)]]
                 m.q['grip'].append(q)
-for x,y in HOLES:                        # grey web set deep inside each finger hole
-    (cx,cy),=scr((x,y))
-    for side in (1,-1):
-        P=[[[cx+a*0.9*math.cos(q),cy+a*0.65*math.sin(q),8+side*0.13] for a in (0.02,1.0)] for q in np.linspace(0,2*math.pi,37)]
-        m.grid('dark',P,lambda i,j:(i/36,j),normals=np.array([[[0,0,side]]*2]*37,float))
 for x,y in ((1325,766),(1405,795),(1420,525)):
     (cx,cy),=scr((x,y)); screw(m,cx,cy,0.22,float(sample(h,cx,cy))+0.04)
 m.save('karambit')
@@ -299,6 +294,27 @@ def void():
     a=ramp(swirl*np.clip(1.25-d*0.7,0,1),[(2,0,8),(24,0,52),(96,20,190),(190,120,255),(255,240,255)])
     return stars(mix(a,(0,0,0),(0.2-d)*8),7,220,4)
 
+def gecko():      # pebbled lizard skin with orange spots
+    d,e=cells(101,420,1.6); a=ramp(warp(102,0.6),[(24,96,40),(70,176,52),(170,226,60),(46,140,60)])
+    a=a*(1.12-np.clip(d*16,0,0.5))[...,None]; a=mix(a,(10,34,18),(0.012-e)*90)
+    return mix(a,(255,128,24),(fbm(103,7)-0.6)*9)
+def tiger():
+    a=ramp(warp(111,0.3),[(255,196,56),(250,132,20),(206,80,8)])
+    st=np.sin((xx*9+(fbm(112,4)-0.5)*5+np.abs(yy-0.5)*2.5)*2*math.pi); return mix(a,(16,8,6),(st-0.45)*4)
+def snake():      # diamond-backed scales
+    gx=xx*26+yy*10; gy=xx*26-yy*10; edge=np.maximum(np.abs(gx%1-0.5),np.abs(gy%1-0.5))
+    a=ramp((np.sin(xx*30+fbm(121)*3)+1)/2,[(86,66,30),(168,148,84),(220,206,140)])
+    a=mix(a,(34,24,12),(np.abs(yy-0.5-0.16*np.sin(xx*38))<0.13)*0.85); return mix(a,(18,14,8),(edge-0.38)*9)
+def camo():
+    a=np.zeros((T,T,3))+(92,104,60)
+    for seed,col in ((131,(52,62,36)),(133,(150,132,88)),(135,(24,26,20))): a=mix(a,col,(fbm(seed,6)-0.57)*30)
+    return a
+def ocean():
+    f=fbm(141,5); a=ramp(warp(142,0.5),[(2,20,60),(0,80,150),(0,160,190),(40,220,200),(6,60,120)])
+    wave=np.abs(np.sin((yy*5+f*3)*math.pi*2)); return mix(a,(230,255,255),(0.16-wave)*5)
+def rainbow():
+    return ramp((warp(151,0.25)*1.6)%1,[(255,50,70),(255,150,30),(250,230,40),(50,220,90),(40,180,255),(120,80,255),(255,60,200),(255,50,70)])
+
 # name -> (painter, handle colours, trim colours)
 PEARL=[(236,238,244),(255,255,255),(242,244,250)]
 CARBON=[(22,23,30),(54,58,72),(28,30,40),(70,74,92)]
@@ -312,7 +328,13 @@ FINISHES={'galaxy':(galaxy,PEARL,BRIGHT),'fade':(fade,CARBON,GOLDT),'crimson':(c
  'sakura':(sakura,PEARL,[(214,90,140),(255,196,214),(232,120,166)]),
  'circuit':(circuit,CARBON,[(0,150,140),(100,255,230),(0,190,200)]),
  'dragon':(dragon,[(40,6,10),(100,18,20),(30,4,8)],GOLDT),
- 'void':(void,CARBON,[(90,30,170),(206,160,255),(110,50,200)])}
+ 'void':(void,CARBON,[(90,30,170),(206,160,255),(110,50,200)]),
+ 'gecko':(gecko,[(20,70,34),(74,160,52),(34,96,40),(120,196,60)],[(255,120,20),(255,190,80),(230,90,10)]),
+ 'tiger':(tiger,CARBON,GOLDT),
+ 'snake':(snake,[(60,46,24),(140,120,70),(84,66,34)],GOLDT),
+ 'camo':(camo,[(52,60,36),(100,108,66),(40,44,30)],CARBON),
+ 'ocean':(ocean,PEARL,[(0,120,170),(150,240,255),(0,140,190)]),
+ 'rainbow':(rainbow,PEARL,BRIGHT)}
 def save(a,n): Image.fromarray(np.clip(a,0,255).astype(np.uint8)).convert('RGBA').save(f'{A}/textures/knife/{n}.png')
 for i,(name,(paint,grip,trim)) in enumerate(FINISHES.items()):
     save(paint(),name+'_blade')
