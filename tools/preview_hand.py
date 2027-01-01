@@ -1,8 +1,11 @@
 # What the karambit looks like in first person: same numbers as Knife.java (70 degree hand FOV)
 import math, struct, numpy as np
 from PIL import Image
-exec(open('tools/preview_knives.py').read().split('def draw(')[0].replace('W,H=2400,2100','W,H=1920,1080'))
-img[:]=(128,132,138); img[:400]=(150,180,220)
+exec(open('tools/preview_knives.py').read().split('def draw(')[0].replace('W,H=2400,2100','W,H=1858,1057'))
+import sys
+if len(sys.argv)>1: img[:]=np.array(Image.open(sys.argv[1]).convert('RGB'),float)
+else: img[:]=(128,132,138); img[:520]=(150,180,220)
+
 F=(H/2)/math.tan(math.radians(35))
 def T(x,y,z): m=np.eye(4); m[:3,3]=(x,y,z); return m
 def R4(ax,d): m=np.eye(4); m[:3,:3]=R(ax,d); return m
@@ -21,14 +24,15 @@ def raster(P,col_of):  # P: 4 view-space corners
         sub=zb[ly:hy+1,lx:hx+1]; ok=(l[0]>=-1e-6)&(l[1]>=-1e-6)&(l[2]>=-1e-6)&(d>sub)
         if not ok.any(): continue
         sub[ok]=d[ok]; img[ly:hy+1,lx:hx+1][ok]=col_of(l,tri,ok)
-# vanilla arm
-h=(0.70,-0.45,-0.90)
-arm=T(-0.06,0.16,-0.12)@T(*h)@R4('z',30)@T(-h[0],-h[1],-h[2])@T(0.64,-0.6,-0.72)@R4('y',45)@T(-1,3.6,3.5)@R4('z',120)@R4('x',200)@R4('y',-135)@T(5.6,0,0)@T(-5/16,2/16,0)@R4('z',math.degrees(0.1))
+# vanilla arm, moved by the same numbers as Knife.java
+def quat(x,y,z,w):
+    m=np.eye(4); m[:3,:3]=[[1-2*(y*y+z*z),2*(x*y-z*w),2*(x*z+y*w)],[2*(x*y+z*w),1-2*(x*x+z*z),2*(y*z-x*w)],[2*(x*z-y*w),2*(y*z+x*w),1-2*(x*x+y*y)]]; return m
+arm=T(0.5245,-1.1978,-1.6987)@quat(0.1419,-0.6746,0.6465,0.3268)@T(0.64,-0.6,-0.72)@R4('y',45)@T(-1,3.6,3.5)@R4('z',120)@R4('x',200)@R4('y',-135)@T(5.6,0,0)@T(-5/16,2/16,0)@R4('z',math.degrees(0.1))
 c=[np.array([x,y,z,1.0]) for x in (-3/16,1/16) for y in (-2/16,10/16) for z in (-2/16,2/16)]
 for i,f in enumerate([(0,1,3,2),(4,6,7,5),(0,4,5,1),(2,3,7,6),(0,2,6,4),(1,5,7,3)]):
-    raster([(arm@c[k])[:3] for k in f],lambda l,t,ok,i=i: np.array((92,58,42))*(0.6+0.08*i))
-skin='frost'
-M=T(0.40,-0.165+0.225,-0.73+0.01)@R4('y',-16)@R4('z',170)@S(0.70)@T(0,(8-1.7)/16,0)
+    raster([(arm@c[k])[:3] for k in f],lambda l,t,ok,i=i: np.array((70,44,30))*(0.6+0.08*i))
+skin='galaxy'
+M=T(0.397,0.0224,-0.72)@R4('y',-5)@S(0.61)@T(0,(8-1.7)/16,0)
 for mat in ('blade','grip','trim','dark'):
     try: data=open(f'{A}/mesh/karambit.{mat}.bin','rb').read()
     except FileNotFoundError: continue
@@ -41,4 +45,4 @@ for mat in ('blade','grip','trim','dark'):
             ip=lambda a: sum(w*a[i] for w,i in zip(l,t))[ok]
             return tex[np.clip((ip(q[:,7])*255).astype(int),0,255),np.clip((ip(q[:,6])*255).astype(int),0,255)]*ip(sh)[:,None]
         raster(P,col)
-Image.fromarray(np.clip(img,0,255).astype(np.uint8)).resize((960,540),Image.LANCZOS).save('/tmp/hand.png')
+Image.fromarray(np.clip(img,0,255).astype(np.uint8)).save('/tmp/hand.png')

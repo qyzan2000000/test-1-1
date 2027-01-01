@@ -9,6 +9,7 @@ import net.minecraft.client.renderer.SubmitNodeCollector;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.HumanoidArm;
 import org.joml.Matrix3f;
+import org.joml.Quaternionf;
 
 
 /** Draws your arm holding a custom knife in place of a sword. */
@@ -73,16 +74,17 @@ public final class Knife {
         float rx = side * -0.17F * raise;
         float ry = 0.09F * raise;
 
+        if (custom.flag("Stay bright")) light = 0xF000F0; // full brightness, even at night
+
+        // The arm and knife move together: swinging, equipping and inspecting
+        float down = -equip * 0.6F;
         if (!player.isInvisible() && custom.flag("Show arm")) {
             pose.pushPose();
-            pose.translate(side * (type == 2 ? -0.06F : -0.02F) + rx, (type == 2 ? 0.16F : 0.12F) + ry, -0.12F);
-            if (type == 2) { // lean the arm in diagonally, pivoting at the fist
-                pose.translate(side * 0.70F, -0.45F, -0.90F);
-                pose.mulPose(Axis.ZP.rotationDegrees(side * 30));
-                pose.translate(side * -0.70F, 0.45F, 0.90F);
-            }
-            ((ItemInHandRendererAccessor) renderer).visualclient$renderPlayerArm(
-                    pose, collector, light, equip, swing, arm);
+            pose.translate(rx + sx + side * custom.get("Move X"), ry + sy + down + custom.get("Move Y"), sz);
+            // Places vanilla's arm so the fist sits behind the handle (mirrored for left hand)
+            pose.translate(side * 0.5245F, -1.1978F, -1.6987F);
+            pose.mulPose(new Quaternionf(0.1419F, side * -0.6746F, side * 0.6465F, 0.3268F).normalize());
+            ((ItemInHandRendererAccessor) renderer).visualclient$renderPlayerArm(pose, collector, light, 0, 0, arm);
             pose.popPose();
         }
 
@@ -101,10 +103,11 @@ public final class Knife {
             draw(view, "bali_handle_a", -0.7F / 16F, side * track(SAFE, p), pose, collector, light);
             draw(view, "bali_handle_b", 0.7F / 16F, side * (track(BITE, p) + draw), pose, collector, light);
         } else if (type == 2) {
-            // Reverse grip: ring up by the thumb, blade sweeping down and inward
-            pose.translate(0, 0.225F, 0.01F);
-            turn(pose, side * (-16 + 55 * Mth.sin(smooth((p - 0.7F) / 0.25F) * Mth.PI)), side * 170, 0.70F);
+            // Reverse grip, measured from the reference: ring up at the thumb, blade sweeping inward
+            pose.translate(side * -0.0032F, 0.1874F, 0.01F);
+            turn(pose, side * (-5 + 55 * Mth.sin(smooth((p - 0.7F) / 0.25F) * Mth.PI)), 0, 0.61F);
             pose.mulPose(Axis.ZP.rotationDegrees(side * -1080 * smooth((p - 0.1F) / 0.6F))); // spins on the ring
+            if (side < 0) pose.mulPose(Axis.YP.rotationDegrees(180)); // curve the other way for left hand
             pose.translate(0, (8 - 1.7F) / 16F, 0);
             draw(view, "karambit", 0, 0, pose, collector, light);
         } else {

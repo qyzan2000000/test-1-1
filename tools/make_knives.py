@@ -88,24 +88,47 @@ def screw(m,x,y,r,depth,z0=8.0):
         N=[[unit(np.array([math.cos(t)*w,math.sin(t)*w,s*(1-w)])) for w in (1,0.9,0.5,0.25,0)] for t in np.linspace(0,2*math.pi,25)]
         m.grid('trim',P,lambda i,j:(i/24,j/4),normals=np.array(N))
 
-# ---- Karambit (ring centre stays at (8, 1.7))
-m=Mesh()
-blade(m,path([(6.5,9.0),(6.0,14.6),(10.4,18.6),(16.4,15.4)]),path([(9.7,9.0),(9.8,12.6),(12.4,15.6),(16.4,15.4)]),0.74,taper_from=0.55)
-spine=path([(8.1,9.1),(7.55,7.2),(7.55,5.2),(8,3.2)])
-def width(t):      # chunky grip: swells for each finger, waisted between them
-    return 1.42+0.16*math.cos((t-0.17)/0.31*2*math.pi)
-tube(m,'grip',spine,width,0.7,square=0.6,n=70,k=28)
-for t in (0.19,0.49,0.79):   # three dark finger holes with raised white rims
-    c=spine(t); x=c[0]+0.22
+# ---- Karambit, drawn facing the player. Outlines are given as positions on a
+# 1858x1057 screen (ring centre at 1345,505), 40 pixels to one model unit.
+def scr(*pts): return [((x-1345)/40+8, 1.7-(y-505)/40) for x,y in pts]
+def loft(m,mat,left,right,T,round_=0.35,n=90,z0=8.0,profile=None,mats=None):
+    """Solid between two outlines with a rounded cross-section."""
+    ts=np.linspace(0,1,n); vs=np.linspace(0,1,15)
+    prof=profile or (lambda v: max(0.0,1-(2*v-1)**2)**round_*0.94+0.06)
     for side in (1,-1):
-        tube(m,'dark',lambda u,x=x,y=c[1]: np.array([x+0.04*u,y]),0.56,0.06,z0=8+side*0.69,n=2,k=24,square=0.9)
-        P=[[[x+0.01+a*math.cos(q),c[1]+a*math.sin(q),8+side*0.78] for a in (0.01,0.56)] for q in np.linspace(0,2*math.pi,25)]
-        m.grid('dark',P,lambda i,j:(i/24,j),normals=np.array([[[0,0,side]]*2]*25,float))
-        ring(m,'grip',x+0.01,c[1],0.64,0.17,0.17,z0=8+side*0.7)
-for t in (0.035,0.955):
-    c=spine(t); screw(m,c[0],c[1],0.3,0.82)
-ring(m,'grip',8,1.7,1.6,0.52,0.62)
-tube(m,'grip',path([(6.5,9.1),(9.7,9.1)]),0.36,0.8,square=0.6)
+        P=np.array([[[*(left(t)*(1-v)+right(t)*v), z0+side*(T(t) if callable(T) else T)/2*prof(v)] for v in vs] for t in ts])
+        du=np.gradient(P,axis=0); dv=np.gradient(P,axis=1); N=np.cross(du,dv)
+        N=np.array([[unit(x if x[2]*side>0 else -x) for x in r] for r in N])
+        for mt,j0,j1 in (mats or [(mat,0,14)]):
+            m.grid(mt,P[:,j0:j1+1],lambda i,j,j0=j0:(ts[i],vs[j+j0]),normals=N[:,j0:j1+1])
+    for edge,v in ((left,0),(right,1)):       # close the sides
+        P=[[[*edge(t),z0+k*(T(t) if callable(T) else T)/2*prof(v)] for k in (-1,1)] for t in ts]
+        out=[unit(np.r_[edge(t)-(left(t)+right(t))/2,0]) for t in ts]
+        m.grid(mat,P,lambda i,j:(ts[i],v),normals=np.array([[o,o] for o in out]))
+m=Mesh()
+# blade: thick pale edges around the coloured flat, needle tip at the lower left
+inner=path(scr((1285,765),(1255,860),(1150,955),(985,983)))
+outer=path(scr((1432,815),(1392,958),(1200,1018),(985,983)))
+fade_=lambda t: 0.62*(1-0.9*max(0,(t-0.6)/0.4)**1.5)
+loft(m,'blade',inner,outer,fade_,profile=lambda v: min(1.0,0.08+min(v,1-v)*4.6),
+     mats=[('trim',0,3),('blade',3,11),('trim',11,14)])
+# handle: smooth back on the right, three finger scallops on the left
+back=path(scr((1378,492),(1440,505),(1458,560),(1470,620)),scr((1470,620),(1482,700),(1440,720),(1425,815)))
+front=path(scr((1340,535),(1385,545),(1402,552),(1370,582)),scr((1370,582),(1338,594),(1360,606),(1385,607)),
+    scr((1385,607),(1420,610),(1395,640),(1368,645)),scr((1368,645),(1335,655),(1360,668),(1392,668)),
+    scr((1392,668),(1425,675),(1385,710),(1350,718)),scr((1350,718),(1270,722),(1272,735),(1285,765)))
+loft(m,'grip',front,back,1.15,round_=0.28,n=130)
+for x,y in ((1378,572),(1378,630),(1374,692)):          # shadowed finger wells with raised lips
+    (cx,cy),=scr((x,y))
+    for side in (1,-1):
+        P=[[[cx+a*0.78*math.cos(q),cy+a*0.6*math.sin(q),8+side*0.6] for a in (0.02,1.0)] for q in np.linspace(0,2*math.pi,29)]
+        m.grid('dark',P,lambda i,j:(i/28,j),normals=np.array([[[0,0,side]]*2]*29,float))
+        lip=lambda t,cx=cx,cy=cy: np.array([cx-0.8*math.sin(math.pi*(0.1+t*1.05))-0.0,cy+0.68*math.cos(math.pi*(0.1+t*1.05))])
+        tube(m,'grip',lip,0.17,0.2,z0=8+side*0.52,n=30,k=14)
+ring(m,'grip',8,1.7,1.05,0.34,0.5)
+tube(m,'grip',path(scr((1272,752),(1330,775),(1400,795),(1440,828))),0.34,0.75,square=0.6)
+for x,y in ((1330,750),(1395,775)):
+    (cx,cy),=scr((x,y)); screw(m,cx,cy,0.22,0.66)
 m.save('karambit')
 # ---- Butterfly (pins at x = 7.3 and 8.7, y = 8)
 m=Mesh()
@@ -163,8 +186,8 @@ def cells(seed,n,stretch=2.2):
     return d[0],d[1]-d[0]
 
 def galaxy():
-    a=ramp(norm(fbm(3)+xx*0.35),[(6,4,26),(28,14,86),(104,34,180),(212,70,190),(70,90,240),(18,12,70)])
-    a=mix(a,(60,240,230),(fbm(40,5)-0.56)*4); a=mix(a,(4,2,16),(fbm(50,3)-0.58)*4)
+    a=ramp(norm(fbm(3)+xx*0.35),[(44,24,140),(54,60,214),(128,64,232),(206,96,232),(70,128,255),(60,40,176)])
+    a=mix(a,(60,240,230),(fbm(40,5)-0.56)*4); a=mix(a,(20,10,80),(fbm(50,3)-0.62)*4)
     return stars(a,1,520,9)
 def fade(): return ramp(warp(8,0.16),[(255,236,90),(255,150,46),(255,54,128),(176,46,222),(80,86,255),(70,205,255)])
 def crimson():
@@ -218,7 +241,7 @@ def void():
     return stars(mix(a,(0,0,0),(0.2-d)*8),7,220,4)
 
 # name -> (painter, handle colours, trim colours)
-PEARL=[(188,192,208),(246,247,252),(206,214,238),(255,255,255),(214,204,232)]
+PEARL=[(236,238,244),(255,255,255),(242,244,250)]
 CARBON=[(22,23,30),(54,58,72),(28,30,40),(70,74,92)]
 SILVER=[(140,148,164),(240,243,250),(170,176,190)]
 GOLDT=[(150,98,20),(255,226,130),(196,146,40)]
@@ -233,8 +256,8 @@ FINISHES={'galaxy':(galaxy,PEARL,SILVER),'fade':(fade,CARBON,GOLDT),'crimson':(c
 def save(a,n): Image.fromarray(np.clip(a,0,255).astype(np.uint8)).convert('RGBA').save(f'{A}/textures/knife/{n}.png')
 for i,(name,(paint,grip,trim)) in enumerate(FINISHES.items()):
     save(paint(),name+'_blade')
-    weave=((np.floor(xx*70)+np.floor(yy*24))%2)*0.07-0.035
+    weave=((np.floor(xx*70)+np.floor(yy*24))%2)*0.03-0.015
     save(ramp(warp(80+i,0.7),grip)*(1+weave)[...,None],name+'_grip')
     save(ramp((np.sin(xx*25+fbm(90+i)*4)+1)/2,trim),name+'_trim')
-    save(ramp(fbm(95),[(8,8,12),(24,24,32)]),name+'_dark')
+    save(ramp(fbm(95),[(92,90,102),(128,126,140)]),name+'_dark')
 print('finishes:',', '.join(FINISHES))
