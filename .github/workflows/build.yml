@@ -9,9 +9,9 @@ jobs:
         with:
           java-version: '25'
           distribution: 'microsoft'
-      - run: unzip -q "$(ls *.zip | head -n 1)"
-      - run: cd visualclient && chmod +x gradlew && ./gradlew build
+      - run: chmod +x ./gradlew
+      - run: ./gradlew build
       - uses: actions/upload-artifact@v7
         with:
           name: visualclient-jar
-          path: visualclient/build/libs/
+          path: build/libs/
