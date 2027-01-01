@@ -2,6 +2,7 @@
 import math, os, glob, shutil, struct, random
 import numpy as np
 from PIL import Image, ImageDraw, ImageFilter
+from scipy import ndimage
 A='src/main/resources/assets/visualclient'
 for d in ('items','models','textures','mesh'): shutil.rmtree(f'{A}/{d}',ignore_errors=True)
 os.makedirs(A+'/mesh'); os.makedirs(A+'/textures/knife')
@@ -112,23 +113,81 @@ outer=path(scr((1432,815),(1392,958),(1200,1018),(985,983)))
 fade_=lambda t: 0.62*(1-0.9*max(0,(t-0.6)/0.4)**1.5)
 loft(m,'blade',inner,outer,fade_,profile=lambda v: min(1.0,0.08+min(v,1-v)*4.6),
      mats=[('trim',0,3),('blade',3,11),('trim',11,14)])
-# handle: smooth back on the right, three finger scallops on the left
-back=path(scr((1378,492),(1440,505),(1458,560),(1470,620)),scr((1470,620),(1482,700),(1440,720),(1425,815)))
-front=path(scr((1340,535),(1385,545),(1402,552),(1370,582)),scr((1370,582),(1338,594),(1360,606),(1385,607)),
-    scr((1385,607),(1420,610),(1395,640),(1368,645)),scr((1368,645),(1335,655),(1360,668),(1392,668)),
-    scr((1392,668),(1425,675),(1385,710),(1350,718)),scr((1350,718),(1270,722),(1272,735),(1285,765)))
-loft(m,'grip',front,back,1.15,round_=0.28,n=130)
-for x,y in ((1378,572),(1378,630),(1374,692)):          # shadowed finger wells with raised lips
+# handle: ONE sculpted piece (ring, finger holes, back and collar), rounded on every edge
+def closed(pts,n=16):                       # smooth closed curve through the points
+    P_=np.array(pts,float); out=[]; k=len(P_)
+    for i in range(k):
+        p0,p1,p2,p3=P_[(i-1)%k],P_[i],P_[(i+1)%k],P_[(i+2)%k]
+        for t in np.linspace(0,1,n,endpoint=False):
+            out.append(0.5*(2*p1+(p2-p0)*t+(2*p0-5*p1+4*p2-p3)*t*t+(3*p1-p0-3*p2+p3)*t**3))
+    return out
+RES=96; GX,GY,GW,GH=2.0,-9.0,14.0,14.0       # distance field area in model units
+def px(pts): return [((x-GX)*RES,(y-GY)*RES) for x,y in pts]
+def ellipse(cx,cy,rx,ry):
+    (x,y),=scr((cx,cy)); return [(x+rx/40*math.cos(q),y+ry/40*math.sin(q)) for q in np.linspace(0,2*math.pi,60)]
+mask=Image.new('L',(int(GW*RES),int(GH*RES)),0); d_=ImageDraw.Draw(mask)
+d_.polygon(px(ellipse(1345,505,60,55)),fill=255)
+d_.polygon(px(closed(scr((1352,458),(1398,472),(1442,508),(1464,560),(1474,625),(1478,692),(1456,738),(1440,778),
+    (1450,828),(1428,840),(1382,818),(1320,790),(1264,776),(1258,752),(1282,732),(1322,724),(1344,712),
+    (1352,692),(1343,661),(1353,630),(1343,598),(1353,568),(1346,540),(1330,525)))),fill=255)
+d_.polygon(px(ellipse(1343,505,30,28)),fill=0)
+HOLES=[(1392,568),(1393,630),(1390,692)]
+for x,y in HOLES: d_.polygon(px(ellipse(x,y,33,23)),fill=0)
+inside=np.array(mask.filter(ImageFilter.GaussianBlur(4)))>127
+sdf=(ndimage.distance_transform_edt(inside)-ndimage.distance_transform_edt(~inside))/RES
+sdf=ndimage.gaussian_filter(sdf,5)
+def sample(a_,x,y): return ndimage.map_coordinates(a_,[[(y-GY)*RES-0.5],[(x-GX)*RES-0.5]],order=1)[0]
+ys_,xs_=np.mgrid[0:sdf.shape[0],0:sdf.shape[1]]
+mx=(xs_+0.5)/RES+GX; my=(ys_+0.5)/RES+GY
+def line(p0,p1):                             # distance from every point to a segment
+    (ax,ay),(bx,by)=scr(p0,p1); vx,vy=bx-ax,by-ay
+    t=np.clip(((mx-ax)*vx+(my-ay)*vy)/(vx*vx+vy*vy),0,1); return np.hypot(mx-ax-t*vx,my-ay-t*vy)
+R_=0.5
+h=0.6*np.sqrt(np.clip(1-(1-np.clip(sdf/R_,0,1))**2,0,1))
+groove=np.full(h.shape,9.0)
+for p0,p1 in (((1428,535),(1448,590)),((1448,590),(1452,665)),((1452,665),(1428,722))):
+    groove=np.minimum(groove,line(p0,p1))
+h-=0.09*np.exp(-(groove/0.09)**2)                                  # engraved line along the back
+h+=0.14*np.clip((0.55-line((1285,768),(1438,818)))/0.25,0,1)*np.clip(sdf/0.25,0,1)   # raised collar
+h=ndimage.gaussian_filter(h,5)
+for p0,p1 in (((1275,738),(1352,752)),((1352,752),(1452,798))):   # crisp seam between grip and collar
+    h-=0.11*np.exp(-(line(p0,p1)/0.075)**2)*np.clip(sdf/0.15,0,1)
+h=ndimage.gaussian_filter(h,1.5)
+gy_,gx_=np.gradient(h,1/RES)
+STEP=0.09
+def vert(x,y,side,edge=False):
+    z=0.0 if edge else max(0.0,float(sample(h,x,y)))
+    gx,gy=float(sample(gx_,x,y)),float(sample(gy_,x,y))
+    if edge:
+        ex,ey=float(sample(np.gradient(sdf,axis=1),x,y)),float(sample(np.gradient(sdf,axis=0),x,y))
+        n=unit(np.array([-ex,-ey,0.0]))
+    else: n=unit(np.array([-gx,-gy,side*1.0]))
+    return (np.array([x,y,8+side*z]),n,((x-GX)/GW,(y-GY)/GH))
+field=lambda x,y: float(sample(sdf,x,y))
+gxs=np.arange(GX,GX+GW,STEP); gys=np.arange(GY,GY+GH,STEP)
+F_=np.array([[field(x,y) for x in gxs] for y in gys])
+for j in range(len(gys)-1):              # marching squares: smooth, watertight outline
+    for i in range(len(gxs)-1):
+        cs=[(gxs[i],gys[j],F_[j,i]),(gxs[i+1],gys[j],F_[j,i+1]),(gxs[i+1],gys[j+1],F_[j+1,i+1]),(gxs[i],gys[j+1],F_[j+1,i])]
+        if max(c[2] for c in cs)<=0: continue
+        poly_=[]
+        for k in range(4):
+            a_,b_=cs[k],cs[(k+1)%4]
+            if a_[2]>0: poly_.append((a_[0],a_[1],False))
+            if (a_[2]>0)!=(b_[2]>0):
+                t=a_[2]/(a_[2]-b_[2]); poly_.append((a_[0]+(b_[0]-a_[0])*t,a_[1]+(b_[1]-a_[1])*t,True))
+        for side in (1,-1):
+            vs_=[vert(x,y,side,e) for x,y,e in poly_]
+            for k in range(1,len(vs_)-1,2):
+                q=[vs_[0],vs_[k],vs_[k+1],vs_[min(k+2,len(vs_)-1)]]
+                m.q['grip'].append(q)
+for x,y in HOLES:                        # grey web set deep inside each finger hole
     (cx,cy),=scr((x,y))
     for side in (1,-1):
-        P=[[[cx+a*0.78*math.cos(q),cy+a*0.6*math.sin(q),8+side*0.6] for a in (0.02,1.0)] for q in np.linspace(0,2*math.pi,29)]
-        m.grid('dark',P,lambda i,j:(i/28,j),normals=np.array([[[0,0,side]]*2]*29,float))
-        lip=lambda t,cx=cx,cy=cy: np.array([cx-0.8*math.sin(math.pi*(0.1+t*1.05))-0.0,cy+0.68*math.cos(math.pi*(0.1+t*1.05))])
-        tube(m,'grip',lip,0.17,0.2,z0=8+side*0.52,n=30,k=14)
-ring(m,'grip',8,1.7,1.05,0.34,0.5)
-tube(m,'grip',path(scr((1272,752),(1330,775),(1400,795),(1440,828))),0.34,0.75,square=0.6)
-for x,y in ((1330,750),(1395,775)):
-    (cx,cy),=scr((x,y)); screw(m,cx,cy,0.22,0.66)
+        P=[[[cx+a*0.9*math.cos(q),cy+a*0.65*math.sin(q),8+side*0.13] for a in (0.02,1.0)] for q in np.linspace(0,2*math.pi,37)]
+        m.grid('dark',P,lambda i,j:(i/36,j),normals=np.array([[[0,0,side]]*2]*37,float))
+for x,y in ((1325,766),(1405,795),(1420,525)):
+    (cx,cy),=scr((x,y)); screw(m,cx,cy,0.22,float(sample(h,cx,cy))+0.04)
 m.save('karambit')
 # ---- Butterfly (pins at x = 7.3 and 8.7, y = 8)
 m=Mesh()
@@ -244,8 +303,9 @@ def void():
 PEARL=[(236,238,244),(255,255,255),(242,244,250)]
 CARBON=[(22,23,30),(54,58,72),(28,30,40),(70,74,92)]
 SILVER=[(140,148,164),(240,243,250),(170,176,190)]
+BRIGHT=[(232,234,242),(255,255,255),(238,240,248)]
 GOLDT=[(150,98,20),(255,226,130),(196,146,40)]
-FINISHES={'galaxy':(galaxy,PEARL,SILVER),'fade':(fade,CARBON,GOLDT),'crimson':(crimson,CARBON,SILVER),
+FINISHES={'galaxy':(galaxy,PEARL,BRIGHT),'fade':(fade,CARBON,GOLDT),'crimson':(crimson,CARBON,SILVER),
  'emerald':(emerald,CARBON,GOLDT),'gold':(gold,CARBON,GOLDT),'steel':(steel,CARBON,SILVER),
  'lava':(lava,[(24,16,14),(58,40,34),(20,14,12)],[(255,96,0),(255,200,80),(200,50,0)]),
  'frost':(frost,PEARL,[(70,160,230),(210,245,255),(90,190,255)]),
@@ -259,5 +319,5 @@ for i,(name,(paint,grip,trim)) in enumerate(FINISHES.items()):
     weave=((np.floor(xx*70)+np.floor(yy*24))%2)*0.03-0.015
     save(ramp(warp(80+i,0.7),grip)*(1+weave)[...,None],name+'_grip')
     save(ramp((np.sin(xx*25+fbm(90+i)*4)+1)/2,trim),name+'_trim')
-    save(ramp(fbm(95),[(92,90,102),(128,126,140)]),name+'_dark')
+    save(ramp(yy,[(104,102,114),(122,120,134)]),name+'_dark')
 print('finishes:',', '.join(FINISHES))
