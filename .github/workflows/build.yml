@@ -15,3 +15,8 @@ jobs:
         with:
           name: visualclient-jar
           path: build/libs/
+      - name: check signatures
+        run: |
+          for j in $(find ~/.gradle visualclient . -name '*.jar' 2>/dev/null | grep -i minecraft); do
+            if unzip -l "$j" | grep -q 'net/minecraft/client/renderer/ItemInHandRenderer.class'; then
+              javap -p -s -cp "$j" net.minecraft.client.renderer.ItemInHandRenderer | grep -A1 -E 'renderPlayerArm|renderArmWithItem'; break; fi; done

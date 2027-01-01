@@ -21,7 +21,8 @@ public class Config {
     public int time = 0;
     public int sky = 0;
     public int fog = 0;
-    public int knife = 1;
+    public int knife = 2;
+    public int skin = 0;
     public boolean moduleList = true;
     public boolean targetHud = true;
     public boolean potions = true;

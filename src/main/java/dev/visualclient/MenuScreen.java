@@ -33,6 +33,8 @@ public class MenuScreen extends Screen {
                 () -> c.fog = (c.fog + 1) % Sky.FOGS.length);
         add(() -> "Knife: " + Knife.NAMES[Math.floorMod(c.knife, Knife.NAMES.length)],
                 () -> c.knife = (c.knife + 1) % Knife.NAMES.length);
+        add(() -> "Skin: " + Knife.skinName(),
+                () -> c.skin = (c.skin + 1) % Knife.SKINS.length);
         add(() -> "Module list: " + onOff(c.moduleList), () -> c.moduleList = !c.moduleList);
         add(() -> "Target HUD: " + onOff(c.targetHud), () -> c.targetHud = !c.targetHud);
         add(() -> "Potion HUD: " + onOff(c.potions), () -> c.potions = !c.potions);
