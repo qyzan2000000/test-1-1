@@ -1,1 +1,1 @@
-{"parent": "visualclient:item/bali_handle_a", "textures": {"skin": "visualclient:item/crimson_skin", "edge": "visualclient:item/crimson_edge", "grip": "visualclient:item/crimson_grip", "dark": "visualclient:item/dark"}}
+{"parent": "visualclient:item/bali_handle_a", "textures": {"skin": "visualclient:item/crimson_skin", "edge": "visualclient:item/crimson_edge", "grip": "visualclient:item/crimson_grip", "trim": "visualclient:item/crimson_trim", "dark": "visualclient:item/dark"}}

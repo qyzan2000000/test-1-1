@@ -1,1 +1,1 @@
-{"parent": "visualclient:item/dagger", "textures": {"skin": "visualclient:item/gold_skin", "edge": "visualclient:item/gold_edge", "grip": "visualclient:item/gold_grip", "dark": "visualclient:item/dark"}}
+{"parent": "visualclient:item/dagger", "textures": {"skin": "visualclient:item/gold_skin", "edge": "visualclient:item/gold_edge", "grip": "visualclient:item/gold_grip", "trim": "visualclient:item/gold_trim", "dark": "visualclient:item/dark"}}
