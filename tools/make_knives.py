@@ -90,10 +90,10 @@ def screw(m,x,y,r,depth,z0=8.0):
 
 # ---- Karambit (ring centre stays at (8, 1.7))
 m=Mesh()
-blade(m,path([(6.8,8.9),(6.4,15.6),(11.6,16.6),(16.6,10.2)]),path([(9.4,8.9),(9.2,12.6),(12.2,13.6),(16.6,10.2)]),0.72,taper_from=0.45)
-spine=path([(8.1,9.1),(8.9,7.2),(7.4,5.0),(8,3.3)])
+blade(m,path([(6.7,8.9),(6.3,13.6),(10,16.6),(13.8,14.4)]),path([(9.5,8.9),(9.5,11.8),(11.4,14),(13.8,14.4)]),0.72,taper_from=0.5)
+spine=path([(8.1,9.1),(7.4,7.2),(7.4,5.2),(8,3.3)])
 for s in (-1,1):   # two rounded rails
-    tube(m,'grip',lambda t,s=s: spine(t)+np.array([s*(1.0+0.12*math.sin(t*math.pi*3)*(s>0)),0]),0.42,0.62,square=0.75)
+    tube(m,'grip',lambda t,s=s: spine(t)+np.array([s*1.0,0]),0.42,0.62,square=0.75)
 for t in (0.18,0.48,0.79):
     c=spine(t); ring(m,'grip',c[0],c[1],0.78,0.27,0.6); ring(m,'trim',c[0],c[1],0.55,0.1,0.64)
 for t in (0.015,0.33,0.635,0.98):
