@@ -144,6 +144,7 @@ final class Modules {
 
         // ---- Client
         add("Client", "Theme", "Colours of menu and HUD").enabled().with(mode("Palette", 0, Theme.NAMES), slider("Speed", 0, 3, 0.1F, 1));
+        add("Client", "Smooth Text", "Clean font in menu and HUD").enabled();
         add("Client", "Menu Sounds", "Clicks in this menu").enabled();
         add("Client", "Notifications", "Pop-up when a feature toggles").enabled().with(slider("Seconds", 1, 6, 0.5F, 2));
         add("Client", "Menu Dim", "Darkness behind the menu").enabled().with(slider("Strength", 0, 0.9F, 0.05F, 0.4F));

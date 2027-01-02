@@ -105,8 +105,8 @@ final class Hud {
         String label = m.name + "  ";
         int w = Gfx.width(label) + Gfx.width(value) + 12;
         panel(g, m, w, 15);
-        g.drawString(mc().font, label, 6, 4, m.color(), true);
-        g.drawString(mc().font, value, 6 + Gfx.width(label), 4, 0xFFF0EEFF, true);
+        Gfx.shadowText(g, label, 6, 4, m.color());
+        Gfx.shadowText(g, value, 6 + Gfx.width(label), 4, 0xFFF0EEFF);
     }
 
     private static void countClicks(Minecraft mc) {
@@ -147,8 +147,8 @@ final class Hud {
             int w = Gfx.width(brand) + Gfx.width(rest) + 16;
             panel(g, m, w, 19);
             g.fill(6, 17, w - 6, 18, m.color());
-            g.drawString(mc().font, brand, 8, 6, m.color(), true);
-            g.drawString(mc().font, rest, 8 + Gfx.width(brand), 6, 0xFFF0EEFF, true);
+            Gfx.shadowText(g, brand, 8, 6, m.color());
+            Gfx.shadowText(g, rest, 8 + Gfx.width(brand), 6, 0xFFF0EEFF);
         };
         text("FPS", () -> Integer.toString(mc().getFps()));
         text("Ping", () -> {
@@ -275,7 +275,7 @@ final class Hud {
                         + (e.isInfiniteDuration() ? "inf" : fmt("%d:%02d", s / 60, s % 60));
                 int w = Gfx.width(t) + 12;
                 if (m.flag("Background")) Gfx.round(g, 0, y, w, 14, 4, PANEL);
-                g.drawString(mc().font, t, 6, y + 3, m.color(), true);
+                Gfx.shadowText(g, t, 6, y + 3, m.color());
                 widest = Math.max(widest, w);
                 y += 16;
             }
@@ -304,7 +304,7 @@ final class Hud {
             if (t == null && edit) t = mc().player;
             if (t == null) return;
             panel(g, m, 130, 38);
-            g.drawString(mc().font, t.getName(), 8, 7, 0xFFFFFFFF, true);
+            Gfx.shadowText(g, t.getName(), 8, 7, 0xFFFFFFFF);
             Gfx.text(g, fmt("%.1f HP", t.getHealth()), 8, 19, 0xFFB8B4D8);
             Gfx.round(g, 8, 31, 114, 3, 1, 0xFF2A2740);
             Gfx.round(g, 8, 31, (int) (114 * Mth.clamp(t.getHealth() / t.getMaxHealth(), 0, 1)), 3, 1, m.color());
@@ -325,7 +325,7 @@ final class Hud {
                 int c = Theme.color(m.get("Color"), y / 11);
                 if (m.flag("Background")) g.fill(x, y, x + w, y + 11, PANEL);
                 if (m.flag("Side bar")) g.fill(right ? widest - 1 : 0, y, right ? widest : 1, y + 11, c);
-                g.drawString(mc().font, n, x + 5, y + 2, c, true);
+                Gfx.shadowText(g, n, x + 5, y + 2, c);
                 y += 11;
             }
             size(m, widest, Math.max(11, y));
@@ -343,12 +343,18 @@ final class Hud {
     private static void edges(GuiGraphics g, int rgb, float strength) {
         int w = g.guiWidth();
         int h = g.guiHeight();
-        for (int i = 0; i < 12; i++) {
-            int c = Theme.alpha(rgb, strength * (12 - i) * (12 - i) / 144F);
-            g.fill(i * 4, 0, i * 4 + 4, h, c);
-            g.fill(w - i * 4 - 4, 0, w - i * 4, h, c);
-            g.fill(48, i * 3, w - 48, i * 3 + 3, c);
-            g.fill(48, h - i * 3 - 3, w - 48, h - i * 3, c);
+        // one step per unit, so the shading fades without visible bands
+        for (int i = 0; i < 48; i++) {
+            float left = 1 - i / 48F;
+            int c = Theme.alpha(rgb, strength * left * left);
+            g.fill(i, 0, i + 1, h, c);
+            g.fill(w - i - 1, 0, w - i, h, c);
+        }
+        for (int i = 0; i < 36; i++) {
+            float left = 1 - i / 36F;
+            int c = Theme.alpha(rgb, strength * left * left);
+            g.fill(48, i, w - 48, i + 1, c);
+            g.fill(48, h - i - 1, w - 48, h - i, c);
         }
     }
 
@@ -391,11 +397,11 @@ final class Hud {
         int x = g.guiWidth() / 2;
         int y = g.guiHeight() / 2;
         int c = m.color();
-        for (int i = 3; i < 3 + m.pick("Size"); i++) {
-            g.fill(x - i, y - i, x - i + 1, y - i + 1, c);
-            g.fill(x + i, y - i, x + i + 1, y - i + 1, c);
-            g.fill(x - i, y + i, x - i + 1, y + i + 1, c);
-            g.fill(x + i, y + i, x + i + 1, y + i + 1, c);
+        float cx = x + 0.5F;
+        float cy = y + 0.5F;
+        float end = 3 + m.pick("Size");
+        for (int sx = -1; sx <= 1; sx += 2) {
+            for (int sy = -1; sy <= 1; sy += 2) Gfx.line(g, cx + sx * 3, cy + sy * 3, cx + sx * end, cy + sy * end, 1, c);
         }
     }
 
@@ -415,20 +421,16 @@ final class Hud {
             g.fill(x - o, y + gap + 1, x - o + t, y + gap + 1 + len, c);
             if (style == 0) g.fill(x - o, y - gap - len, x - o + t, y - gap, c);
         } else if (style == 2) {
-            int r = len + gap;
-            for (int i = 0; i < 48; i++) {
-                int px = x + Math.round(Mth.cos(i * Mth.TWO_PI / 48) * r);
-                int py = y + Math.round(Mth.sin(i * Mth.TWO_PI / 48) * r);
-                g.fill(px - o, py - o, px - o + t, py - o + t, c);
-            }
+            Gfx.ring(g, x + 0.5F, y + 0.5F, len + gap, t, c);
         } else if (style == 4) {
-            for (int i = gap; i < gap + len; i++) {
-                for (int sx = -1; sx <= 1; sx += 2) {
-                    for (int sy = -1; sy <= 1; sy += 2) g.fill(x + sx * i, y + sy * i, x + sx * i + t, y + sy * i + t, c);
+            for (int sx = -1; sx <= 1; sx += 2) {
+                for (int sy = -1; sy <= 1; sy += 2) {
+                    Gfx.line(g, x + 0.5F + sx * gap, y + 0.5F + sy * gap,
+                            x + 0.5F + sx * (gap + len), y + 0.5F + sy * (gap + len), t, c);
                 }
             }
         }
-        if (m.flag("Dot") || style == 1) g.fill(x - o, y - o, x - o + t, y - o + t, c);
+        if (m.flag("Dot") || style == 1) Gfx.disc(g, x + 0.5F, y + 0.5F, Math.max(0.75F, t * 0.65F), c);
     }
 
     private static void notes(GuiGraphics g) {

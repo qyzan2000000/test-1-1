@@ -56,7 +56,8 @@ final class HudEditor extends Screen {
             g.fill(b[2] - 1, b[3], b[2], b[3] + h, c);
             g.fill(b[2] + w, b[3], b[2] + w + 1, b[3] + h, c);
         }
-        g.drawCenteredString(font, "Drag to move  |  Scroll to resize  |  Esc when done", width / 2, height / 2 - 30, 0xFFFFFFFF);
+        String help = "Drag to move  |  Scroll to resize  |  Esc when done";
+        Gfx.shadowText(g, help, (width - Gfx.width(help)) / 2, height / 2 - 30, 0xFFFFFFFF);
     }
 
     @Override
