@@ -304,7 +304,7 @@ final class Hud {
             if (t == null && edit) t = mc().player;
             if (t == null) return;
             panel(g, m, 130, 38);
-            Gfx.shadowText(g, t.getName(), 8, 7, 0xFFFFFFFF);
+            Gfx.shadowText(g, t.getName().getString(), 8, 7, 0xFFFFFFFF);
             Gfx.text(g, fmt("%.1f HP", t.getHealth()), 8, 19, 0xFFB8B4D8);
             Gfx.round(g, 8, 31, 114, 3, 1, 0xFF2A2740);
             Gfx.round(g, 8, 31, (int) (114 * Mth.clamp(t.getHealth() / t.getMaxHealth(), 0, 1)), 3, 1, m.color());
