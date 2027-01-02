@@ -21,16 +21,17 @@ public final class Knife {
     private static final Matrix3f VIEW = new Matrix3f();
     private static long inspectStart;
 
-    // Butterfly flip, as keyframes over the inspect (0 to 1). Angles are in degrees.
-    private static final float[] TIMES = {0.00F, 0.12F, 0.26F, 0.40F, 0.54F, 0.68F, 0.84F, 1.00F};
-    private static final float[] BITE = {0, 0, 180, 360, 180, 360, 720, 720};
-    private static final float[] SAFE = {0, 0, 0, -180, -360, -360, -360, -360};
-    private static final float[] TURN = {0, -25, 35, -40, 50, -20, 0, 0};
+    // Butterfly flipping with the safe handle in your hand. The blade swings on that handle's pin and the
+    // bite handle swings on the blade: close, flick open, roll over, and catch. Angles are as you see them.
+    private static final float[] TIMES = {0.00F, 0.11F, 0.23F, 0.32F, 0.44F, 0.57F, 0.70F, 0.83F, 1.00F};
+    private static final float[] BLADE = {0, 0, 180, 180, 0, -180, -360, -360, -360};
+    private static final float[] BITE = {0, -180, 0, 0, 0, -360, -360, -540, -720};
+    private static final float[] TURN = {0, 14, -22, 0, 18, -30, 28, -12, 0};
 
-    // Karambit inspect: spin on the ring, show one face, show the other, spin back into the grip
-    private static final float[] K_TIMES = {0.00F, 0.06F, 0.38F, 0.52F, 0.68F, 0.92F, 1.00F};
-    private static final float[] K_SPIN = {0, 30, -720, -720, -720, -1440, -1440};
-    private static final float[] K_SHOW = {0, 0, 0, 60, -55, 0, 0};
+    // Karambit: flick out, twirl on the ring into a forward grip, show both faces, twirl back
+    private static final float[] K_TIMES = {0.00F, 0.07F, 0.36F, 0.50F, 0.64F, 0.92F, 1.00F};
+    private static final float[] K_SPIN = {0, 35, -900, -900, -900, -1800, -1800};
+    private static final float[] K_SHOW = {0, 0, 0, 45, -40, 0, 0};
 
     public static void inspect() {
         if (System.currentTimeMillis() - inspectStart > duration()) {
@@ -108,10 +109,18 @@ public final class Knife {
         if (type == 1) {
             turn(pose, side * -20, side * (28 + track(TURN, p)), 0.48F);
             pose.translate(0, (8 - 3.5F) / 16F, 0); // held near the bottom of the handles
-            float draw = 180 * Mth.clamp(equip * 2, 0, 1); // flips open as you pull it out
+            float pinSafe = -0.7F / 16F;
+            float pinBite = 0.7F / 16F;
+            // Starts closed as you pull it out and swings open
+            float blade = track(BLADE, p) + 180 * Mth.clamp(equip * 1.6F, 0, 1);
+            float bite = track(BITE, p);
+            draw(view, "bali_handle_a", pinSafe * side, 0, pose, collector, light);
+            pose.translate(pinSafe * side, 0, 0); // everything else hangs off the safe handle's pin
+            pose.mulPose(Axis.ZP.rotationDegrees(side * blade));
+            pose.translate(-pinSafe * side, 0, 0);
             draw(view, "bali_blade", 0, 0, pose, collector, light);
-            draw(view, "bali_handle_a", -0.7F / 16F, side * track(SAFE, p), pose, collector, light);
-            draw(view, "bali_handle_b", 0.7F / 16F, side * (track(BITE, p) + draw), pose, collector, light);
+            draw(view, "bali_handle_b", pinBite * side, side * (bite - track(BLADE, p)
+                    - 180 * Mth.clamp(equip * 1.6F, 0, 1)), pose, collector, light);
         } else if (type == 2) {
             // Reverse grip, measured from the reference: ring up at the thumb, blade sweeping inward
             pose.translate(side * -0.0032F, 0.1874F, 0.01F);

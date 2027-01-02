@@ -15,7 +15,7 @@ public class GameRendererMixin {
                                    CallbackInfoReturnable<Float> cir) {
         // useFovSetting is false for the held item, which should not zoom
         if (useFovSetting) {
-            cir.setReturnValue(cir.getReturnValueF() / VisualClient.zoomFactor());
+            cir.setReturnValue(VisualClient.fov(cir.getReturnValueF()) / VisualClient.zoomFactor());
         }
     }
 }

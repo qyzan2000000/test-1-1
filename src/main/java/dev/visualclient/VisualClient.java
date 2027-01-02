@@ -6,6 +6,7 @@ import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper;
 import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry;
 import net.fabricmc.fabric.api.client.rendering.v1.hud.VanillaHudElements;
+import net.fabricmc.fabric.api.client.rendering.v1.world.WorldRenderEvents;
 import net.fabricmc.fabric.api.event.player.AttackEntityCallback;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
@@ -37,6 +38,14 @@ public class VisualClient implements ClientModInitializer {
 
     public static boolean knifeEnabled() {
         return Modules.on("Custom Knife");
+    }
+
+    /** Applies Custom FOV while keeping vanilla's sprint and potion effects. */
+    public static float fov(float vanilla) {
+        Module m = Modules.get("Custom FOV");
+        if (m == null || !m.on) return vanilla;
+        int setting = Minecraft.getInstance().options.fov().get();
+        return Math.min(175, vanilla * m.get("FOV") / setting);
     }
 
     /** How much to divide the field of view by. */
@@ -71,12 +80,15 @@ public class VisualClient implements ClientModInitializer {
             }
         });
 
+        WorldRenderEvents.AFTER_ENTITIES.register(JumpRings::render);
+
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
             while (menuKey.consumeClick()) {
                 if (client.screen == null) client.setScreen(new ClickGui());
             }
             if (client.player == null || client.level == null) {
                 combo = 0;
+                JumpRings.clear();
                 return;
             }
             keybinds(client);

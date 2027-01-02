@@ -106,13 +106,15 @@ final class Modules {
         add("Visuals", "Speed Lines", "Streaks while sprinting").with(slider("Amount", 8, 60, 1, 24), color("Color"));
         add("Visuals", "Zoom", "Hold C to zoom").enabled().with(slider("Amount", 1.5F, 10, 0.5F, 4), toggle("Smooth", true));
         add("Visuals", "Fullbright", "See in the dark");
+        add("Visuals", "Custom FOV", "Wider than Quake Pro (110)").with(slider("FOV", 30, 170, 1, 130));
 
         // ---- Effects (particles and sounds)
         add("Effects", "Hit Particles", "Burst when you hit").enabled().with(mode("Type", 1, PARTICLES), slider("Amount", 2, 40, 1, 12));
         add("Effects", "Kill Effect", "Burst when your target dies").enabled().with(mode("Type", 12, PARTICLES), slider("Amount", 10, 120, 5, 50));
         add("Effects", "Hit Sound", "Sound on hit").with(mode("Sound", 4, SOUNDS), slider("Volume", 0.1F, 1, 0.05F, 0.6F), slider("Pitch", 0.5F, 2, 0.05F, 1));
         add("Effects", "Kill Sound", "Sound on kill").with(mode("Sound", 3, SOUNDS), slider("Volume", 0.1F, 1, 0.05F, 0.8F), slider("Pitch", 0.5F, 2, 0.05F, 1));
-        add("Effects", "Jump Circles", "Ring when you jump").enabled().with(mode("Type", 0, PARTICLES), slider("Radius", 0.3F, 2, 0.1F, 0.7F), slider("Points", 8, 60, 1, 24));
+        add("Effects", "Jump Circles", "Glowing ring when you jump").enabled().with(slider("Radius", 0.3F, 2, 0.1F, 0.9F),
+                slider("Thickness", 0.02F, 0.2F, 0.01F, 0.07F), slider("Seconds", 0.3F, 2.5F, 0.1F, 0.9F), color("Color"));
         add("Effects", "Trail", "Particles behind you").with(mode("Type", 0, PARTICLES), slider("Amount", 1, 6, 1, 1));
         add("Effects", "Halo", "Ring over your head (third person)").with(mode("Type", 0, PARTICLES), slider("Radius", 0.2F, 1, 0.05F, 0.4F));
         add("Effects", "Aura", "Particles around you").with(mode("Type", 13, PARTICLES), slider("Amount", 1, 10, 1, 2));

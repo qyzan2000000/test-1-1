@@ -97,16 +97,15 @@ final class Effects {
             }
         }
 
-        Module m = Modules.get("Jump Circles");
-        if (m.on && wasOnGround && !p.onGround() && p.getDeltaMovement().y > 0) {
-            ring(level, p, particle(m.pick("Type")), m.get("Radius"), 0.05, m.pick("Points"), 0.04);
+        if (Modules.on("Jump Circles") && wasOnGround && !p.onGround() && p.getDeltaMovement().y > 0) {
+            JumpRings.add(p.getX(), p.yOld, p.getZ());
         }
         wasOnGround = p.onGround();
 
         double dx = p.getX() - p.xOld;
         double dz = p.getZ() - p.zOld;
         boolean moving = dx * dx + dz * dz > 0.005;
-        m = Modules.get("Trail");
+        Module m = Modules.get("Trail");
         if (m.on && moving) {
             for (int i = 0; i < m.pick("Amount"); i++) {
                 level.addParticle(particle(m.pick("Type")), p.getX() + RANDOM.nextGaussian() * 0.08,
