@@ -7,6 +7,7 @@ import net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper;
 import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry;
 import net.fabricmc.fabric.api.client.rendering.v1.hud.VanillaHudElements;
 import net.fabricmc.fabric.api.client.rendering.v1.world.WorldRenderEvents;
+import net.fabricmc.fabric.api.event.client.player.ClientPreAttackCallback;
 import net.fabricmc.fabric.api.event.player.AttackEntityCallback;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
@@ -81,6 +82,16 @@ public class VisualClient implements ClientModInitializer {
         });
 
         WorldRenderEvents.AFTER_ENTITIES.register(JumpRings::render);
+        WorldRenderEvents.AFTER_ENTITIES.register(Slash::render);
+
+        // every click on attack, whether or not it lands
+        ClientPreAttackCallback.EVENT.register((client, player, clicks) -> {
+            if (clicks > 0 && client.screen == null && knifeEnabled() && !player.isSpectator()
+                    && player.getMainHandItem().is(ItemTags.SWORDS)) {
+                Slash.swing();
+            }
+            return false;
+        });
 
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
             while (menuKey.consumeClick()) {
@@ -89,6 +100,7 @@ public class VisualClient implements ClientModInitializer {
             if (client.player == null || client.level == null) {
                 combo = 0;
                 JumpRings.clear();
+                Slash.clear();
                 return;
             }
             keybinds(client);
@@ -105,6 +117,7 @@ public class VisualClient implements ClientModInitializer {
                 lastHit = System.currentTimeMillis();
                 combo++;
                 Effects.hit(client, entity);
+                Slash.landed();
             }
             return InteractionResult.PASS;
         });

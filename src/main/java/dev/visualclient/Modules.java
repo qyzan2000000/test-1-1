@@ -139,6 +139,8 @@ final class Modules {
                 slider("Move X", -0.4F, 0.4F, 0.02F, 0), slider("Move Y", -0.4F, 0.4F, 0.02F, 0),
                 slider("Tilt", -90, 90, 5, 0), slider("Inspect speed", 0.5F, 2.5F, 0.1F, 1),
                 toggle("Show arm", true), toggle("Stay bright", true));
+        add("Knife", "Knife Slash", "Glowing cut on every swing").enabled().with(slider("Size", 0.5F, 1.6F, 0.05F, 1),
+                slider("Seconds", 0.15F, 0.8F, 0.05F, 0.3F), toggle("Sound", true));
         add("Knife", "Auto Inspect", "Inspects now and then while idle").with(slider("Every seconds", 4, 60, 1, 12));
         add("Knife", "Click Inspect", "Right-click to inspect").enabled();
 
