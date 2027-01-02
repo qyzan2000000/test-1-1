@@ -54,11 +54,15 @@ final class KnifeMesh {
                     "visualclient", "textures/knife/" + skin + "_" + material + ".png");
             collector.submitCustomGeometry(pose, RenderTypes.entityCutoutNoCull(texture), (entry, buffer) -> {
                 Vector3f n = new Vector3f();
+                // one matrix for the whole part, instead of two transforms for every corner
+                Matrix3f turn = new Matrix3f(view).mul(entry.normal());
                 for (int i = 0; i < data.length; i += FLOATS) {
-                    entry.transformNormal(data[i + 3], data[i + 4], data[i + 5], n);
-                    view.transform(n).normalize();
+                    turn.transform(data[i + 3], data[i + 4], data[i + 5], n).normalize();
                     if (n.z < -0.2F) n.negate();
-                    float shine = (float) Math.pow(Math.max(0, n.dot(HALF)), 28);
+                    float d = Math.max(0, n.dot(HALF));
+                    float d4 = d * d * d * d;
+                    float d12 = d4 * d4 * d4;
+                    float shine = d12 * d12 * d4; // d to the 28th, without the slow Math.pow
                     float shade = Math.min(1, 0.52F + 0.38F * Math.max(0, n.dot(LIGHT)) + 0.7F * shine);
                     int c = (int) (shade * 255);
                     int r = c, g = c, b = c;

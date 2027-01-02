@@ -27,6 +27,7 @@ def draw(name,skin,at,scale,rz,ry=-26,rx=10,shift=(8,8),dx=0):
                 den=(by-cy)*(ax-cx)+(cx-bx)*(ay-cy)
                 if abs(den)<1e-9: continue
                 lx,hx=max(0,int(min(ax,bx,cx))),min(W-1,int(max(ax,bx,cx))+1); ly,hy=max(0,int(min(ay,by,cy))),min(H-1,int(max(ay,by,cy))+1)
+                if hx<lx or hy<ly: continue
                 X,Y=np.meshgrid(np.arange(lx,hx+1)+0.5,np.arange(ly,hy+1)+0.5)
                 l0=((by-cy)*(X-cx)+(cx-bx)*(Y-cy))/den; l1=((cy-ay)*(X-cx)+(ax-cx)*(Y-cy))/den; l2=1-l0-l1
                 d=l0*az+l1*bz+l2*cz

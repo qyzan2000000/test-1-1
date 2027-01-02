@@ -341,21 +341,7 @@ final class Hud {
     // ---------------------------------------------------------------- screen effects
 
     private static void edges(GuiGraphics g, int rgb, float strength) {
-        int w = g.guiWidth();
-        int h = g.guiHeight();
-        // one step per unit, so the shading fades without visible bands
-        for (int i = 0; i < 48; i++) {
-            float left = 1 - i / 48F;
-            int c = Theme.alpha(rgb, strength * left * left);
-            g.fill(i, 0, i + 1, h, c);
-            g.fill(w - i - 1, 0, w - i, h, c);
-        }
-        for (int i = 0; i < 36; i++) {
-            float left = 1 - i / 36F;
-            int c = Theme.alpha(rgb, strength * left * left);
-            g.fill(48, i, w - 48, i + 1, c);
-            g.fill(48, h - i - 1, w - 48, h - i, c);
-        }
+        Gfx.vignette(g, Theme.alpha(rgb, strength));
     }
 
     private static void overlays(GuiGraphics g, Minecraft mc) {

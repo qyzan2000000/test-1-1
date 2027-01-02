@@ -2,119 +2,73 @@ package dev.visualclient;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.FontDescription;
 import net.minecraft.network.chat.Style;
 import net.minecraft.resources.Identifier;
 
-/** Drawing helpers that work in real screen pixels, so edges and text stay smooth. */
+import java.util.HashMap;
+import java.util.Map;
+
+/**
+ * Drawing helpers. Smooth edges come from small pre-made textures drawn one texel per screen pixel,
+ * so a rounded box costs seven draws instead of hundreds.
+ */
 final class Gfx {
-    private static final Style[] FONTS = new Style[8];
+    enum Font { UI, SMALL, TITLE }
+
+    private static final Identifier[] DISCS = new Identifier[97];
+    private static final Identifier SHADOW = gui("shadow");
+    private static final Identifier VIGNETTE = gui("vignette");
+    private static final Style[][] FONTS = new Style[Font.values().length][17];
+    private static final Map<String, Identifier> ICONS = new HashMap<>();
+
+    private static Identifier gui(String name) {
+        return Identifier.fromNamespaceAndPath("visualclient", "textures/gui/" + name + ".png");
+    }
+
+    private static float guiScale() {
+        return (float) Minecraft.getInstance().getWindow().getGuiScale();
+    }
 
     /** Real screen pixels per unit at the current pose. */
     private static float density(GuiGraphics g) {
-        float s = (float) Minecraft.getInstance().getWindow().getGuiScale() * Math.abs(g.pose().m00());
-        return Math.max(1, s);
-    }
-
-    private static void fade(GuiGraphics g, int x0, int y0, int x1, int y1, int color, float cover) {
-        int a = Math.round((color >>> 24) * Math.min(1, cover));
-        if (a > 0 && x1 > x0) g.fill(x0, y0, x1, y1, (a << 24) | (color & 0xFFFFFF));
+        float m00 = g.pose().m00();
+        float m01 = g.pose().m01();
+        return Math.max(1, guiScale() * (float) Math.sqrt(m00 * m00 + m01 * m01));
     }
 
     /** Filled rectangle with anti-aliased rounded corners. */
     static void round(GuiGraphics g, int x, int y, int w, int h, int r, int color) {
-        if (w <= 0 || h <= 0) return;
+        if (w <= 0 || h <= 0 || (color >>> 24) == 0) return;
         float d = density(g);
         int pw = Math.round(w * d);
         int ph = Math.round(h * d);
-        float pr = Math.max(0, Math.min(r * d, Math.min(pw, ph) / 2F));
-        int rows = (int) Math.ceil(pr);
-        rows = Math.min(rows, ph / 2);
-
+        int pr = Math.min(96, Math.min(Math.round(r * d), Math.min(pw, ph) / 2));
+        if (pr < 1) {
+            g.fill(x, y, x + w, y + h, color);
+            return;
+        }
+        if (DISCS[pr] == null) DISCS[pr] = gui("c" + pr);
+        Identifier disc = DISCS[pr];
         g.pose().pushMatrix();
         g.pose().translate(x, y);
         g.pose().scale(1 / d, 1 / d);
-        float[] inset = new float[4];
-        for (int row = 0; row < rows; row++) {
-            float low = pr;
-            float high = 0;
-            for (int s = 0; s < 4; s++) {
-                float dy = Math.max(0, pr - (row + (s + 0.5F) / 4));
-                inset[s] = pr - (float) Math.sqrt(Math.max(0, pr * pr - dy * dy));
-                low = Math.min(low, inset[s]);
-                high = Math.max(high, inset[s]);
-            }
-            int from = (int) Math.floor(low);
-            int solid = (int) Math.ceil(high);
-            fade(g, solid, row, pw - solid, row + 1, color, 1);
-            fade(g, solid, ph - row - 1, pw - solid, ph - row, color, 1);
-            for (int px = from; px < solid; px++) {
-                float cover = 0;
-                for (float in : inset) cover += Math.max(0, Math.min(1, px + 1 - in));
-                cover /= 4;
-                fade(g, px, row, px + 1, row + 1, color, cover);
-                fade(g, pw - px - 1, row, pw - px, row + 1, color, cover);
-                fade(g, px, ph - row - 1, px + 1, ph - row, color, cover);
-                fade(g, pw - px - 1, ph - row - 1, pw - px, ph - row, color, cover);
-            }
+        corner(g, disc, 0, 0, 0, 0, pr, color);
+        corner(g, disc, pw - pr, 0, pr, 0, pr, color);
+        corner(g, disc, 0, ph - pr, 0, pr, pr, color);
+        corner(g, disc, pw - pr, ph - pr, pr, pr, pr, color);
+        if (pw > pr * 2) {
+            g.fill(pr, 0, pw - pr, pr, color);
+            g.fill(pr, ph - pr, pw - pr, ph, color);
         }
-        fade(g, 0, rows, pw, ph - rows, color, 1);
+        if (ph > pr * 2) g.fill(0, pr, pw, ph - pr, color);
         g.pose().popMatrix();
     }
 
-    /** A straight line with round ends and smooth edges. */
-    static void line(GuiGraphics g, float ax, float ay, float bx, float by, float thick, int color) {
-        float pad = thick / 2 + 1;
-        float vx = bx - ax;
-        float vy = by - ay;
-        float len = vx * vx + vy * vy;
-        shape(g, Math.min(ax, bx) - pad, Math.min(ay, by) - pad, Math.max(ax, bx) + pad, Math.max(ay, by) + pad,
-                color, (x, y) -> {
-                    float t = len == 0 ? 0 : Math.max(0, Math.min(1, ((x - ax) * vx + (y - ay) * vy) / len));
-                    return (float) Math.hypot(x - ax - vx * t, y - ay - vy * t) - thick / 2;
-                });
-    }
-
-    /** A smooth circle outline. */
-    static void ring(GuiGraphics g, float cx, float cy, float radius, float thick, int color) {
-        float pad = radius + thick / 2 + 1;
-        shape(g, cx - pad, cy - pad, cx + pad, cy + pad, color,
-                (x, y) -> Math.abs((float) Math.hypot(x - cx, y - cy) - radius) - thick / 2);
-    }
-
-    static void disc(GuiGraphics g, float cx, float cy, float radius, int color) {
-        line(g, cx, cy, cx, cy, radius * 2, color);
-    }
-
-    private interface Distance {
-        float at(float x, float y);
-    }
-
-    /** Fills every screen pixel according to how far inside the shape it is. */
-    private static void shape(GuiGraphics g, float x0, float y0, float x1, float y1, int color, Distance shape) {
-        float d = density(g);
-        g.pose().pushMatrix();
-        g.pose().scale(1 / d, 1 / d);
-        int left = (int) Math.floor(x0 * d);
-        int right = (int) Math.ceil(x1 * d);
-        for (int py = (int) Math.floor(y0 * d); py < (int) Math.ceil(y1 * d); py++) {
-            int run = left;
-            float last = 0;
-            for (int px = left; px <= right; px++) {
-                float cover = 0;
-                if (px < right) {
-                    cover = 0.5F - shape.at((px + 0.5F) / d, (py + 0.5F) / d) * d;
-                    cover = Math.round(Math.max(0, Math.min(1, cover)) * 32) / 32F;
-                }
-                if (cover != last) {
-                    fade(g, run, py, px, py + 1, color, last);
-                    run = px;
-                    last = cover;
-                }
-            }
-        }
-        g.pose().popMatrix();
+    private static void corner(GuiGraphics g, Identifier disc, int x, int y, int u, int v, int r, int color) {
+        g.blit(RenderPipelines.GUI_TEXTURED, disc, x, y, u, v, r, r, r * 2, r * 2, color);
     }
 
     /** A panel with a thin coloured rim. */
@@ -123,26 +77,103 @@ final class Gfx {
         round(g, x + 1, y + 1, w - 2, h - 2, r - 1, fill);
     }
 
-    /** The smooth font, rendered at whichever sharpness matches the screen, or the vanilla one. */
-    private static Component styled(String text, float density) {
-        if (!Modules.get("Smooth Text").on) return Component.literal(text);
-        int i = Math.max(1, Math.min(8, Math.round(density)));
-        if (FONTS[i - 1] == null) {
-            FONTS[i - 1] = Style.EMPTY.withFont(
-                    new FontDescription.Resource(Identifier.fromNamespaceAndPath("visualclient", "smooth" + i)));
+    /** Soft shadow or glow around a box, in the given colour. */
+    static void shadow(GuiGraphics g, int x, int y, int w, int h, int spread, int color) {
+        int[] xs = {x - spread, x + spread, x + w - spread, x + w + spread};
+        int[] ys = {y - spread, y + spread, y + h - spread, y + h + spread};
+        int[] uv = {0, 24, 40, 64};
+        for (int row = 0; row < 3; row++) {
+            for (int col = 0; col < 3; col++) {
+                if (row == 1 && col == 1) continue; // the box itself covers the middle
+                g.blit(RenderPipelines.GUI_TEXTURED, SHADOW, xs[col], ys[row], uv[col], uv[row],
+                        xs[col + 1] - xs[col], ys[row + 1] - ys[row],
+                        uv[col + 1] - uv[col], uv[row + 1] - uv[row], 64, 64, color);
+            }
         }
-        return Component.literal(text).withStyle(FONTS[i - 1]);
+    }
+
+    static void vignette(GuiGraphics g, int color) {
+        if ((color >>> 24) == 0) return;
+        g.blit(RenderPipelines.GUI_TEXTURED, VIGNETTE, 0, 0, 0, 0, g.guiWidth(), g.guiHeight(),
+                256, 256, 256, 256, color);
+    }
+
+    /** One of the category icons, 10 units square. */
+    static void icon(GuiGraphics g, String name, int x, int y, int color) {
+        float d = density(g);
+        int size = Math.max(1, Math.min(8, Math.round(d)));
+        String key = name + "_" + size;
+        Identifier texture = ICONS.computeIfAbsent(key, k -> gui("icon_" + k));
+        g.blit(RenderPipelines.GUI_TEXTURED, texture, x, y, 0, 0, 10, 10, size * 10, size * 10,
+                size * 10, size * 10, color);
+    }
+
+    /** A straight line with round ends. */
+    static void line(GuiGraphics g, float ax, float ay, float bx, float by, float thick, int color) {
+        float length = (float) Math.hypot(bx - ax, by - ay);
+        g.pose().pushMatrix();
+        g.pose().translate(ax, ay);
+        g.pose().rotate((float) Math.atan2(by - ay, bx - ax));
+        g.pose().scale(0.25F, 0.25F); // quarter units, so thin lines keep their shape
+        round(g, Math.round(-thick * 2), Math.round(-thick * 2), Math.round((length + thick) * 4),
+                Math.round(thick * 4), Math.round(thick * 2), color);
+        g.pose().popMatrix();
+    }
+
+    /** A circle outline. */
+    static void ring(GuiGraphics g, float cx, float cy, float radius, float thick, int color) {
+        int parts = 24;
+        for (int i = 0; i < parts; i++) {
+            double a = Math.PI * 2 * i / parts;
+            double b = Math.PI * 2 * (i + 1) / parts;
+            line(g, cx + (float) Math.cos(a) * radius, cy + (float) Math.sin(a) * radius,
+                    cx + (float) Math.cos(b) * radius, cy + (float) Math.sin(b) * radius, thick, color);
+        }
+    }
+
+    static void disc(GuiGraphics g, float cx, float cy, float radius, int color) {
+        line(g, cx, cy, cx, cy, radius * 2, color);
+    }
+
+    /** The smooth font matched exactly to the screen, or the vanilla one. */
+    private static Component styled(String text, Font font, float density) {
+        if (!Modules.get("Smooth Text").on) return Component.literal(text);
+        int half = Math.max(2, Math.min(16, Math.round(density * 2)));
+        Style style = FONTS[font.ordinal()][half];
+        if (style == null) {
+            String name = font.name().toLowerCase(java.util.Locale.ROOT) + "_" + half;
+            style = Style.EMPTY.withFont(
+                    new FontDescription.Resource(Identifier.fromNamespaceAndPath("visualclient", name)));
+            FONTS[font.ordinal()][half] = style;
+        }
+        return Component.literal(text).withStyle(style);
+    }
+
+    static void draw(GuiGraphics g, Font font, String text, int x, int y, int color) {
+        g.drawString(Minecraft.getInstance().font, styled(text, font, density(g)), x, y, color, false);
     }
 
     static void text(GuiGraphics g, String text, int x, int y, int color) {
-        g.drawString(Minecraft.getInstance().font, styled(text, density(g)), x, y, color, false);
+        draw(g, Font.UI, text, x, y, color);
     }
 
     static void shadowText(GuiGraphics g, String text, int x, int y, int color) {
-        g.drawString(Minecraft.getInstance().font, styled(text, density(g)), x, y, color, true);
+        g.drawString(Minecraft.getInstance().font, styled(text, Font.UI, density(g)), x, y, color, true);
+    }
+
+    static int width(Font font, String text) {
+        return Minecraft.getInstance().font.width(styled(text, font, guiScale()));
     }
 
     static int width(String text) {
-        return Minecraft.getInstance().font.width(styled(text, (float) Minecraft.getInstance().getWindow().getGuiScale()));
+        return width(Font.UI, text);
+    }
+
+    /** Shortens text with dots so it never runs out of its box. */
+    static String fit(Font font, String text, int room) {
+        if (width(font, text) <= room) return text;
+        int end = text.length();
+        while (end > 0 && width(font, text.substring(0, end) + "...") > room) end--;
+        return text.substring(0, end).stripTrailing() + "...";
     }
 }

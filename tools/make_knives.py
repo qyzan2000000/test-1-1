@@ -4,7 +4,7 @@ import numpy as np
 from PIL import Image, ImageDraw, ImageFilter
 from scipy import ndimage
 A='src/main/resources/assets/visualclient'
-for d in ('items','models','textures','mesh'): shutil.rmtree(f'{A}/{d}',ignore_errors=True)
+for d in ('items','models','textures/knife','mesh'): shutil.rmtree(f'{A}/{d}',ignore_errors=True)
 os.makedirs(A+'/mesh'); os.makedirs(A+'/textures/knife')
 
 def bez(ctrl,t):
@@ -39,7 +39,7 @@ class Mesh:
                     for p,n,uv in quad:
                         f.write(struct.pack('>8f',*((p-8)/16),*n,*uv))
 
-def blade(m,spine,edge,T,z0=8.0,n=70,taper_from=0.6,mat='blade'):
+def blade(m,spine,edge,T,z0=8.0,n=44,taper_from=0.6,mat='blade'):
     """Lofted blade: flat spine, crisp grind line, needle-thin edge."""
     ts=np.linspace(0,1,n)
     thick=[T*(1-0.93*max(0,(t-taper_from)/(1-taper_from))**1.6) for t in ts]
@@ -58,7 +58,7 @@ def blade(m,spine,edge,T,z0=8.0,n=70,taper_from=0.6,mat='blade'):
     P=[[ [*(spine(0)*(1-v)+edge(0)*v),z0+k*T/2*0.9] for k in (-1,1)] for v in np.linspace(0,1,6)]
     d=unit(np.r_[spine(0)-spine(0.03),0]); m.grid(mat,P,lambda i,j:(0,i/5),normals=np.array([[d,d]]*6))
 
-def tube(m,mat,f,rx,rz,z0=8.0,n=48,k=20,closed=False,square=1.0):
+def tube(m,mat,f,rx,rz,z0=8.0,n=30,k=14,closed=False,square=1.0):
     """Sweep a rounded cross-section along a path; rx is in-plane, rz is depth."""
     ts=np.linspace(0,1,n); rxf=rx if callable(rx) else (lambda t:rx); rzf=rz if callable(rz) else (lambda t:rz)
     P=[];N=[]
@@ -85,14 +85,14 @@ def ring(m,mat,x,y,R,r,rz=None,z0=8.0):
 def screw(m,x,y,r,depth,z0=8.0):
     for s in (1,-1):
         prof=[(r,0),(r,depth*0.8),(r*0.75,depth),(r*0.4,depth*1.05),(0.01,depth*1.07)]
-        P=[[[x+a*math.cos(t),y+a*math.sin(t),z0+s*h] for a,h in prof] for t in np.linspace(0,2*math.pi,25)]
-        N=[[unit(np.array([math.cos(t)*w,math.sin(t)*w,s*(1-w)])) for w in (1,0.9,0.5,0.25,0)] for t in np.linspace(0,2*math.pi,25)]
+        P=[[[x+a*math.cos(t),y+a*math.sin(t),z0+s*h] for a,h in prof] for t in np.linspace(0,2*math.pi,17)]
+        N=[[unit(np.array([math.cos(t)*w,math.sin(t)*w,s*(1-w)])) for w in (1,0.9,0.5,0.25,0)] for t in np.linspace(0,2*math.pi,17)]
         m.grid('trim',P,lambda i,j:(i/24,j/4),normals=np.array(N))
 
 # ---- Karambit, drawn facing the player. Outlines are given as positions on a
 # 1858x1057 screen (ring centre at 1345,505), 40 pixels to one model unit.
 def scr(*pts): return [((x-1345)/40+8, 1.7-(y-505)/40) for x,y in pts]
-def loft(m,mat,left,right,T,round_=0.35,n=90,z0=8.0,profile=None,mats=None):
+def loft(m,mat,left,right,T,round_=0.35,n=52,z0=8.0,profile=None,mats=None):
     """Solid between two outlines with a rounded cross-section."""
     ts=np.linspace(0,1,n); vs=np.linspace(0,1,15)
     prof=profile or (lambda v: max(0.0,1-(2*v-1)**2)**round_*0.94+0.06)
@@ -154,7 +154,7 @@ for p0,p1 in (((1275,738),(1352,752)),((1352,752),(1452,798))):   # crisp seam b
     h-=0.11*np.exp(-(line(p0,p1)/0.075)**2)*np.clip(sdf/0.15,0,1)
 h=ndimage.gaussian_filter(h,1.5)
 gy_,gx_=np.gradient(h,1/RES)
-STEP=0.09
+STEP=0.12
 def vert(x,y,side,edge=False):
     z=0.0 if edge else max(0.0,float(sample(h,x,y)))
     gx,gy=float(sample(gx_,x,y)),float(sample(gy_,x,y))

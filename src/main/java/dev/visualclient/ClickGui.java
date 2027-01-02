@@ -9,16 +9,20 @@ import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.client.resources.sounds.SimpleSoundInstance;
 import net.minecraft.network.chat.Component;
 import net.minecraft.sounds.SoundEvents;
+import net.minecraft.util.ARGB;
 import net.minecraft.util.Mth;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 
 /** Left click toggles a feature, right click opens its settings. */
 final class ClickGui extends Screen {
-    private static final int W = 476, H = 270, SIDE = 104, CARD = 176, ROW = 16;
-    private static final int TEXT = 0xFFF0EEFF, MUTED = 0xFF8E89B0, CARD_BG = 0xFF151226, RIM = 0xFF282340;
+    private static final int W = 520, H = 300, SIDE = 122, CARD = 187, ROW = 17;
+    private static final int HEAD = 34, TOP = 46, FOOT = 18;
+    private static final int TEXT = 0xFFF0EEFF, MUTED = 0xFF8E89B0, CARD_BG = 0xFF17142A, RIM = 0x14FFFFFF;
 
     private static String category = "HUD";
     private static Module open;
@@ -30,6 +34,9 @@ final class ClickGui extends Screen {
 
     private float scale = 1;
     private int left, top;
+    private final Map<Object, Float> eased = new HashMap<>();
+    private long lastFrame = System.nanoTime();
+    private float step, opened;
 
     ClickGui() {
         super(Component.literal("Visual Client"));
@@ -52,7 +59,7 @@ final class ClickGui extends Screen {
     }
 
     private static int height(Module m) {
-        return m == open ? 30 + (m.settings.size() + 1) * ROW + 4 : 30;
+        return m == open ? HEAD + (m.settings.size() + 1) * ROW + 6 : HEAD;
     }
 
     /** Two columns; each card goes to the shorter one. */
@@ -61,7 +68,7 @@ final class ClickGui extends Screen {
         int[] y = {0, 0};
         for (Module m : shown()) {
             int col = y[1] < y[0] ? 1 : 0;
-            out.add(new Card(m, SIDE + 8 + col * (CARD + 8), 36 + y[col], height(m)));
+            out.add(new Card(m, SIDE + 8 + col * (CARD + 8), TOP + y[col], height(m)));
             y[col] += height(m) + 6;
         }
         return out;
@@ -70,7 +77,7 @@ final class ClickGui extends Screen {
     private float maxScroll() {
         int bottom = 0;
         for (Card c : cards()) bottom = Math.max(bottom, c.y + c.h);
-        return Math.max(0, bottom - (H - 16));
+        return Math.max(0, bottom - (H - FOOT - 2));
     }
 
     // ---------------------------------------------------------------- drawing
@@ -83,9 +90,13 @@ final class ClickGui extends Screen {
 
     @Override
     public void render(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
+        long now = System.nanoTime();
+        step = Math.min(1, (now - lastFrame) / 90_000_000F); // how far animations move this frame
+        lastFrame = now;
+        opened = Math.min(1, opened + step * 0.6F);
         scale = Math.min(1, Math.min((width - 8F) / W, (height - 8F) / H));
         left = Math.round((width - W * scale) / 2);
-        top = Math.round((height - H * scale) / 2);
+        top = Math.round((height - H * scale) / 2 + (1 - opened) * (1 - opened) * 14);
         int mx = (int) ((mouseX - left) / scale);
         int my = (int) ((mouseY - top) / scale);
         int accent = Theme.accent(0);
@@ -94,111 +105,144 @@ final class ClickGui extends Screen {
         g.pose().translate(left, top);
         g.pose().scale(scale, scale);
 
-        for (int i = 4; i > 0; i--) Gfx.round(g, -i, -i, W + i * 2, H + i * 2, 12 + i, Theme.alpha(accent, 0.07F));
-        Gfx.card(g, 0, 0, W, H, 12, 0xF50D0B18, Theme.alpha(accent, 0.75F));
+        Gfx.shadow(g, 0, 0, W, H, 22, 0xC0000000);
+        Gfx.shadow(g, 0, 0, W, H, 10, Theme.alpha(accent, 0.35F));
+        Gfx.card(g, 0, 0, W, H, 11, 0xFA0F0D1C, 0x30FFFFFF);
 
         sidebar(g, mx, my);
 
-        // top bar
-        Gfx.card(g, SIDE + 8, 8, 176, 20, 6, CARD_BG, RIM);
-        Gfx.text(g, search.isEmpty() ? category : "Search results", SIDE + 18, 14, TEXT);
-        Gfx.card(g, SIDE + 192, 8, 176, 20, 6, CARD_BG, search.isEmpty() ? RIM : accent);
-        Gfx.text(g, search.isEmpty() ? "Type to search..." : search + "_", SIDE + 202, 14, search.isEmpty() ? MUTED : TEXT);
+        // header: where you are, and search
+        long inCategory = Modules.all().stream().filter(m -> m.category.equals(category)).count();
+        long onHere = Modules.all().stream().filter(m -> m.category.equals(category) && m.on).count();
+        Gfx.draw(g, Gfx.Font.TITLE, search.isEmpty() ? category : "Search", SIDE + 9, 11, TEXT);
+        Gfx.draw(g, Gfx.Font.SMALL, search.isEmpty() ? onHere + " of " + inCategory + " enabled"
+                : shown().size() + " results", SIDE + 9, 27, MUTED);
+        int sx = W - 168;
+        Gfx.card(g, sx, 12, 158, 22, 11, CARD_BG, search.isEmpty() ? RIM : accent);
+        Gfx.text(g, search.isEmpty() ? "Type to search" : search + "_", sx + 12, 19, search.isEmpty() ? MUTED : TEXT);
 
         scroll = Mth.clamp(scroll, 0, maxScroll());
-        g.enableScissor(SIDE + 4, 34, W - 4, H - 16);
-        for (Card c : cards()) card(g, c, c.y - (int) scroll, mx, my);
+        g.enableScissor(SIDE + 4, TOP - 2, W - 4, H - FOOT);
+        for (Card c : cards()) {
+            int y = c.y - (int) scroll;
+            if (y < H && y + c.h > TOP - 2) card(g, c, y, mx, my); // skip what is scrolled away
+        }
         g.disableScissor();
 
-        long active = Modules.all().stream().filter(m -> m.on).count();
-        Gfx.text(g, active + " active  |  " + Modules.all().size() + " features", SIDE + 10, H - 12, MUTED);
-        String hint = "Left: toggle   Right: customize";
-        Gfx.text(g, hint, W - 10 - Gfx.width(hint), H - 12, MUTED);
+        float max = maxScroll();
+        if (max > 0) { // scroll bar
+            int track = H - FOOT - TOP;
+            int thumb = Math.max(20, (int) (track * track / (track + max)));
+            Gfx.round(g, W - 5, TOP + (int) ((track - thumb) * scroll / max), 2, thumb, 1, Theme.alpha(accent, 0.8F));
+        }
+
+        Gfx.draw(g, Gfx.Font.SMALL, "Left click to toggle, right click to customize", SIDE + 9, H - 12, MUTED);
         g.pose().popMatrix();
+    }
+
+    /** Moves a value smoothly toward its goal. */
+    private float ease(Object key, boolean on) {
+        float goal = on ? 1 : 0;
+        float value = eased.getOrDefault(key, goal);
+        value = Mth.lerp(step, value, goal);
+        eased.put(key, value);
+        return value;
+    }
+
+    private static int mix(float t, int from, int to) {
+        return ARGB.srgbLerp(Mth.clamp(t, 0, 1), from, to);
     }
 
     private void sidebar(GuiGraphics g, int mx, int my) {
         int accent = Theme.accent(0);
-        Gfx.card(g, 6, 6, SIDE - 8, H - 12, 9, 0xFF121021, RIM);
-        Gfx.round(g, 14, 13, 14, 14, 7, accent);
-        Gfx.round(g, 18, 17, 6, 6, 3, 0xFF121021);
-        Gfx.text(g, "VISUAL", 33, 16, TEXT);
-        int y = 38;
+        Gfx.round(g, 6, 6, SIDE - 10, H - 12, 8, 0xFF151226);
+        Gfx.round(g, 14, 13, 18, 18, 6, accent);
+        Gfx.icon(g, "visuals", 18, 17, 0xFFFFFFFF);
+        Gfx.draw(g, Gfx.Font.TITLE, "Visual", 38, 14, TEXT);
+        Gfx.draw(g, Gfx.Font.SMALL, "client", 38, 26, accent);
+        int y = 44;
         for (String c : Modules.CATEGORIES) {
             boolean selected = search.isEmpty() && c.equals(category);
-            if (selected || inside(mx, my, 10, y, SIDE - 16, 18)) {
-                Gfx.round(g, 10, y, SIDE - 16, 18, 5, selected ? 0xFF241F3D : 0xFF1A1730);
-            }
-            if (selected) g.fill(10, y + 4, 12, y + 14, accent);
-            Gfx.text(g, c, 20, y + 5, selected ? TEXT : MUTED);
-            String n = Long.toString(Modules.all().stream().filter(m -> m.category.equals(c) && m.on).count());
-            Gfx.text(g, n, SIDE - 14 - Gfx.width(n), y + 5, accent);
-            y += 21;
+            float glow = ease("tab" + c, selected);
+            float hover = ease("hover" + c, inside(mx, my, 12, y, SIDE - 22, 22));
+            int fill = mix(glow, Theme.alpha(0xFFFFFF, 0.05F * hover), Theme.alpha(accent, 0.22F));
+            Gfx.round(g, 12, y, SIDE - 22, 22, 6, fill);
+            if (glow > 0.05F) Gfx.round(g, 12, y + 5, 3, 12, 1, Theme.alpha(accent, glow));
+            int color = mix(glow, MUTED, TEXT);
+            Gfx.icon(g, c.toLowerCase(Locale.ROOT), 21, y + 6, mix(glow, MUTED, accent));
+            Gfx.text(g, c, 37, y + 7, color);
+            y += 24;
         }
-        g.fill(16, y + 4, SIDE - 10, y + 5, RIM);
-        sideButton(g, "Edit HUD", y + 12, mx, my);
-        sideButton(g, "Close", y + 33, mx, my);
-        Gfx.text(g, minecraft.getUser().getName(), 16, H - 22, MUTED);
+        sideButton(g, "Edit HUD", H - 58, mx, my);
+        sideButton(g, "Close", H - 34, mx, my);
     }
 
-    private static void sideButton(GuiGraphics g, String label, int y, int mx, int my) {
-        Gfx.card(g, 10, y, SIDE - 16, 18, 5, inside(mx, my, 10, y, SIDE - 16, 18) ? 0xFF241F3D : 0xFF161329, RIM);
-        Gfx.text(g, label, 20, y + 5, TEXT);
+    private void sideButton(GuiGraphics g, String label, int y, int mx, int my) {
+        float hover = ease(label, inside(mx, my, 12, y, SIDE - 22, 20));
+        Gfx.card(g, 12, y, SIDE - 22, 20, 6, mix(hover, 0xFF1C1833, 0xFF2B2550), RIM);
+        Gfx.text(g, label, 12 + (SIDE - 22 - Gfx.width(label)) / 2, y + 6, TEXT);
     }
 
     private void card(GuiGraphics g, Card c, int y, int mx, int my) {
         Module m = c.module;
         int accent = Theme.accent(0);
-        boolean hover = inside(mx, my, c.x, y, CARD, 30);
-        Gfx.card(g, c.x, y, CARD, c.h, 7, hover ? 0xFF1B1730 : CARD_BG, m == open ? accent : RIM);
-        Gfx.text(g, m.name, c.x + 9, y + 6, m.on ? TEXT : MUTED);
-        g.pose().pushMatrix(); // description in small print
-        g.pose().translate(c.x + 9, y + 18);
-        g.pose().scale(0.7F, 0.7F);
-        Gfx.text(g, binding == m ? "Press a key (Delete clears)" : m.info, 0, 0, binding == m ? accent : MUTED);
-        g.pose().popMatrix();
-        toggle(g, c.x + CARD - 31, y + 9, m.on);
+        float hover = ease("card" + m.name, inside(mx, my, c.x, y, CARD, HEAD));
+        float on = ease(m, m.on);
+        int fill = mix(on, mix(hover, CARD_BG, 0xFF201C38), mix(0.16F + 0.07F * hover, CARD_BG, accent));
+        Gfx.card(g, c.x, y, CARD, c.h, 7, fill, m == open ? accent : mix(on, RIM, Theme.alpha(accent, 0.45F)));
+        Gfx.text(g, Gfx.fit(Gfx.Font.UI, m.name, CARD - 46), c.x + 10, y + 7, mix(on, 0xFFC9C5E0, 0xFFFFFFFF));
+        String info = binding == m ? "Press a key (Delete clears)" : m.info;
+        Gfx.draw(g, Gfx.Font.SMALL, Gfx.fit(Gfx.Font.SMALL, info, CARD - 46), c.x + 10, y + 20,
+                binding == m ? accent : MUTED);
+        toggle(g, c.x + CARD - 32, y + 11, on);
 
         if (m != open) return;
-        g.fill(c.x + 8, y + 30, c.x + CARD - 8, y + 31, RIM);
-        int row = y + 33;
+        g.fill(c.x + 10, y + HEAD, c.x + CARD - 10, y + HEAD + 1, 0x22FFFFFF);
+        int row = y + HEAD + 3;
         for (Setting s : m.settings) {
-            Gfx.text(g, s.name, c.x + 9, row + 4, MUTED);
-            int right = c.x + CARD - 9;
+            Gfx.text(g, s.name, c.x + 10, row + 4, MUTED);
+            int right = c.x + CARD - 10;
             switch (s.type) {
-                case TOGGLE -> toggle(g, right - 22, row + 3, s.value > 0.5F);
+                case TOGGLE -> toggle(g, right - 22, row + 3, ease(s, s.value > 0.5F));
                 case MODE -> {
-                    String t = "< " + s.text() + " >";
-                    Gfx.text(g, t, right - Gfx.width(t), row + 4, TEXT);
+                    String t = "<  " + s.text() + "  >";
+                    int w = Gfx.width(t) + 10;
+                    Gfx.round(g, right - w, row + 2, w, 13, 6, 0x18FFFFFF);
+                    Gfx.text(g, t, right - w + 5, row + 4, TEXT);
                 }
                 case SLIDER -> {
                     float f = (s.value - s.min) / (s.max - s.min);
                     String t = s.text();
                     Gfx.text(g, t, right - Gfx.width(t), row + 4, TEXT);
-                    int bx = right - 86;
-                    Gfx.round(g, bx, row + 6, 48, 4, 2, 0xFF2A2740);
-                    Gfx.round(g, bx, row + 6, Math.max(4, Math.round(48 * f)), 4, 2, accent);
-                    Gfx.round(g, bx + Math.round(48 * f) - 3, row + 4, 7, 8, 3, TEXT);
+                    int bx = right - 90;
+                    Gfx.round(g, bx, row + 7, 52, 3, 1, 0x30FFFFFF);
+                    Gfx.round(g, bx, row + 7, Math.max(3, Math.round(52 * f)), 3, 1, accent);
+                    Gfx.round(g, bx + Math.round(52 * f) - 4, row + 4, 9, 9, 4, 0xFFFFFFFF);
                 }
                 case COLOR -> {
                     int bx = right - 72;
-                    for (int i = 0; i < 72; i++) {
-                        g.fill(bx + i, row + 5, bx + i + 1, row + 11, Theme.color(s.min + i / 71F * (s.max - s.min), 0));
+                    for (int i = 0; i < 24; i++) {
+                        g.fill(bx + i * 3, row + 6, bx + i * 3 + 3, row + 11,
+                                Theme.color(s.min + i / 23F * (s.max - s.min), 0));
                     }
                     int knob = bx + Math.round((s.value - s.min) / (s.max - s.min) * 71);
-                    g.fill(knob - 1, row + 3, knob + 2, row + 13, TEXT);
+                    Gfx.round(g, knob - 3, row + 4, 7, 9, 3, 0xFFFFFFFF);
+                    Gfx.round(g, knob - 2, row + 5, 5, 7, 2, Theme.color(s.value, 0));
                 }
             }
             row += ROW;
         }
         String key = m.key < 0 ? "None" : InputConstants.Type.KEYSYM.getOrCreate(m.key).getDisplayName().getString();
-        Gfx.text(g, "Keybind", c.x + 9, row + 4, MUTED);
-        Gfx.text(g, key, c.x + CARD - 9 - Gfx.width(key), row + 4, binding == m ? accent : TEXT);
+        Gfx.text(g, "Keybind", c.x + 10, row + 4, MUTED);
+        Gfx.text(g, key, c.x + CARD - 10 - Gfx.width(key), row + 4, binding == m ? accent : TEXT);
     }
 
-    private static void toggle(GuiGraphics g, int x, int y, boolean on) {
-        Gfx.round(g, x, y, 22, 11, 5, on ? Theme.accent(0) : 0xFF2A2740);
-        Gfx.round(g, on ? x + 12 : x + 1, y + 1, 9, 9, 4, on ? 0xFFFFFFFF : 0xFF8E89B0);
+    private static void toggle(GuiGraphics g, int x, int y, float on) {
+        Gfx.round(g, x, y, 22, 12, 6, mix(on, 0xFF2E2A48, Theme.accent(0)));
+        g.pose().pushMatrix(); // the knob slides between the two ends
+        g.pose().translate(x + 2 + 10 * on, y + 2);
+        Gfx.round(g, 0, 0, 8, 8, 4, mix(on, 0xFF9A95BC, 0xFFFFFFFF));
+        g.pose().popMatrix();
     }
 
     // ---------------------------------------------------------------- input
@@ -220,33 +264,33 @@ final class ClickGui extends Screen {
         int button = event.button();
         binding = null;
 
-        int y = 38;
+        int y = 44;
         for (String c : Modules.CATEGORIES) {
-            if (inside(mx, my, 10, y, SIDE - 16, 18)) {
+            if (inside(mx, my, 12, y, SIDE - 22, 22)) {
                 category = c;
                 search = "";
                 scroll = 0;
                 click();
                 return true;
             }
-            y += 21;
+            y += 24;
         }
-        if (inside(mx, my, 10, y + 12, SIDE - 16, 18)) {
+        if (inside(mx, my, 12, H - 58, SIDE - 22, 20)) {
             click();
             minecraft.setScreen(new HudEditor());
             return true;
         }
-        if (inside(mx, my, 10, y + 33, SIDE - 16, 18)) {
+        if (inside(mx, my, 12, H - 34, SIDE - 22, 20)) {
             onClose();
             return true;
         }
-        if (!inside(mx, my, SIDE, 34, W - SIDE, H - 50)) return true;
+        if (!inside(mx, my, SIDE, TOP - 2, W - SIDE, H - FOOT - TOP + 2)) return true;
 
         for (Card c : cards()) {
             int cy = c.y - (int) scroll;
             if (!inside(mx, my, c.x, cy, CARD, c.h)) continue;
             Module m = c.module;
-            if (my < cy + 30) {
+            if (my < cy + HEAD) {
                 if (button == 0) {
                     m.on = !m.on;
                     Hud.notify(m);
@@ -256,7 +300,7 @@ final class ClickGui extends Screen {
                 click();
                 return true;
             }
-            int row = (int) (my - cy - 33) / ROW;
+            int row = (int) (my - cy - HEAD - 3) / ROW;
             if (row >= 0 && row < m.settings.size()) {
                 Setting s = m.settings.get(row);
                 switch (s.type) {
@@ -267,8 +311,8 @@ final class ClickGui extends Screen {
                             s.value = s.initial; // right click resets
                         } else {
                             dragging = s;
-                            dragX = c.x + CARD - 9 - (s.type == Setting.Type.SLIDER ? 86 : 72);
-                            dragW = s.type == Setting.Type.SLIDER ? 48 : 72;
+                            dragX = c.x + CARD - 10 - (s.type == Setting.Type.SLIDER ? 90 : 72);
+                            dragW = s.type == Setting.Type.SLIDER ? 52 : 72;
                             drag(mx);
                         }
                     }
